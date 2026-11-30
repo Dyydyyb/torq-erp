@@ -1,0 +1,841 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import type {
+  Category,
+  ErpState,
+  FinanceTransaction,
+  Order,
+  OrderItem,
+  OrderStatus,
+  PaymentMethod,
+  PriceTier,
+  Product,
+  StockMovement,
+} from '../types/erp';
+import { generateOrderId, slugify } from '../utils/format';
+
+const STORAGE_KEY = 'torq_erp_clean_v1';
+
+const EMPTY_STATE: ErpState = {
+  categories: [],
+  products: [],
+  orders: [],
+  stockHistory: [],
+  transactions: [],
+  darkMode: false,
+};
+
+interface CompleteSaleInput {
+  items: { product: Product; quantity: number }[];
+  priceTier: PriceTier;
+  customerName: string;
+  customerPhone: string;
+  paymentMethod: PaymentMethod;
+  discountType: 'fixed' | 'percent';
+  discountValue: number;
+}
+
+interface ErpContextValue extends ErpState {
+  dbMode: 'supabase' | 'local';
+  isLoading: boolean;
+  syncError: string | null;
+  toggleDarkMode: () => void;
+  completeSale: (input: CompleteSaleInput) => Order;
+  deleteOrder: (orderId: string) => void;
+  updateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  addProduct: (product: Omit<Product, 'id'>) => void;
+  updateProduct: (id: string, updates: Partial<Product>) => void;
+  deleteProduct: (id: string) => void;
+  restockProduct: (id: string, delta: number, reference?: string) => void;
+  bulkAdjustPrices: (params: {
+    scope: 'all' | 'category' | 'specific';
+    categoryId?: string;
+    productIds?: string[];
+    mode: 'percent' | 'amount';
+    value: number;
+    target: 'retail' | 'wholesale' | 'both' | 'cost';
+  }) => void;
+  addCategory: (name: string, icon: string) => void;
+  updateCategory: (id: string, name: string, icon: string) => void;
+  deleteCategory: (id: string) => void;
+  toggleFavoriteCategory: (id: string) => void;
+  addTransaction: (tx: Omit<FinanceTransaction, 'id'>) => void;
+  deleteTransaction: (id: string) => void;
+  clearLocalData: () => void;
+}
+
+const ErpContext = createContext<ErpContextValue | null>(null);
+
+function loadLocalState(): ErpState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return EMPTY_STATE;
+    const parsed = JSON.parse(raw) as Partial<ErpState>;
+    return {
+      categories: parsed.categories ?? [],
+      products: parsed.products ?? [],
+      orders: parsed.orders ?? [],
+      stockHistory: parsed.stockHistory ?? [],
+      transactions: parsed.transactions ?? [],
+      darkMode: parsed.darkMode ?? false,
+    };
+  } catch {
+    return EMPTY_STATE;
+  }
+}
+
+export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [state, setState] = useState<ErpState>(loadLocalState);
+  const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const dbMode: 'supabase' | 'local' = isSupabaseConfigured ? 'supabase' : 'local';
+
+  // Load initial data from Supabase when configured
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+    let cancelled = false;
+
+    const fetchAll = async () => {
+      setIsLoading(true);
+      setSyncError(null);
+      try {
+        const [catRes, prodRes, ordRes, itemRes, movRes, txRes] = await Promise.all([
+          client.from('categories').select('*').order('name'),
+          client.from('products').select('*').order('name'),
+          client.from('orders').select('*').order('date', { ascending: false }),
+          client.from('order_items').select('*'),
+          client.from('stock_movements').select('*').order('date', { ascending: false }),
+          client.from('finance_transactions').select('*').order('date', { ascending: false }),
+        ]);
+
+        if (catRes.error) throw catRes.error;
+        if (prodRes.error) throw prodRes.error;
+        if (ordRes.error) throw ordRes.error;
+        if (itemRes.error) throw itemRes.error;
+        if (movRes.error) throw movRes.error;
+        if (txRes.error) throw txRes.error;
+
+        if (cancelled) return;
+
+        const itemsByOrder = new Map<string, OrderItem[]>();
+        for (const row of itemRes.data ?? []) {
+          const list = itemsByOrder.get(row.order_id) ?? [];
+          list.push({
+            productId: row.product_id,
+            productCode: row.product_code,
+            productName: row.product_name,
+            brand: row.brand,
+            quantity: Number(row.quantity),
+            unitPrice: Number(row.unit_price),
+            costPrice: Number(row.cost_price),
+            subtotal: Number(row.subtotal),
+          });
+          itemsByOrder.set(row.order_id, list);
+        }
+
+        const categories: Category[] = (catRes.data ?? []).map((r) => ({
+          id: r.id,
+          name: r.name,
+          slug: r.slug,
+          icon: r.icon,
+          favorite: Boolean(r.favorite),
+        }));
+
+        const products: Product[] = (prodRes.data ?? []).map((r) => ({
+          id: r.id,
+          code: r.code,
+          name: r.name,
+          brand: r.brand,
+          categoryId: r.category_id ?? '',
+          costPrice: Number(r.cost_price),
+          retailPrice: Number(r.retail_price),
+          wholesalePrice: Number(r.wholesale_price),
+          stock: Number(r.stock),
+          minStock: Number(r.min_stock),
+          imageUrl: r.image_url ?? undefined,
+        }));
+
+        const orders: Order[] = (ordRes.data ?? []).map((r) => ({
+          id: r.id,
+          date: r.date,
+          customerName: r.customer_name,
+          customerPhone: r.customer_phone ?? '',
+          origin: 'POS',
+          priceTier: r.price_tier as PriceTier,
+          paymentMethod: r.payment_method as PaymentMethod,
+          discountType: r.discount_type as 'fixed' | 'percent',
+          discountValue: Number(r.discount_value),
+          subtotal: Number(r.subtotal),
+          total: Number(r.total),
+          totalCost: Number(r.total_cost),
+          status: r.status as OrderStatus,
+          items: itemsByOrder.get(r.id) ?? [],
+        }));
+
+        const stockHistory: StockMovement[] = (movRes.data ?? []).map((r) => ({
+          id: r.id,
+          date: r.date,
+          productId: r.product_id,
+          productCode: r.product_code,
+          productName: r.product_name,
+          type: r.type as StockMovement['type'],
+          quantity: Number(r.quantity),
+          resultingStock: Number(r.resulting_stock),
+          reference: r.reference ?? '',
+        }));
+
+        const transactions: FinanceTransaction[] = (txRes.data ?? []).map((r) => ({
+          id: r.id,
+          date: r.date,
+          type: r.type as FinanceTransaction['type'],
+          description: r.description,
+          category: r.category,
+          amount: Number(r.amount),
+          notes: r.notes ?? '-',
+          orderId: r.order_id ?? undefined,
+        }));
+
+        setState((prev) => ({
+          ...prev,
+          categories,
+          products,
+          orders,
+          stockHistory,
+          transactions,
+        }));
+      } catch (err) {
+        if (!cancelled) {
+          setSyncError(err instanceof Error ? err.message : 'Error al conectar con Supabase');
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    };
+
+    void fetchAll();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [state]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (state.darkMode) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [state.darkMode]);
+
+  const toggleDarkMode = () => {
+    setState((prev) => ({ ...prev, darkMode: !prev.darkMode }));
+  };
+
+  const completeSale = (input: CompleteSaleInput): Order => {
+    const nowIso = new Date().toISOString();
+    const orderId = generateOrderId();
+
+    const orderItems: OrderItem[] = input.items.map(({ product, quantity }) => {
+      const unitPrice =
+        input.priceTier === 'Mayorista' && product.wholesalePrice > 0
+          ? product.wholesalePrice
+          : product.retailPrice;
+      return {
+        productId: product.id,
+        productCode: product.code,
+        productName: product.name,
+        brand: product.brand,
+        quantity,
+        unitPrice,
+        costPrice: product.costPrice,
+        subtotal: unitPrice * quantity,
+      };
+    });
+
+    const subtotal = orderItems.reduce((sum, i) => sum + i.subtotal, 0);
+    const totalCost = orderItems.reduce((sum, i) => sum + i.costPrice * i.quantity, 0);
+    const discountAmount =
+      input.discountType === 'percent'
+        ? (subtotal * Math.min(100, Math.max(0, input.discountValue))) / 100
+        : Math.max(0, input.discountValue);
+    const total = Math.max(0, Math.round(subtotal - discountAmount));
+
+    const customerName = input.customerName.trim() || 'Cliente Mostrador';
+    const newOrder: Order = {
+      id: orderId,
+      date: nowIso,
+      customerName,
+      customerPhone: input.customerPhone.trim(),
+      origin: 'POS',
+      priceTier: input.priceTier,
+      paymentMethod: input.paymentMethod,
+      discountType: input.discountType,
+      discountValue: input.discountValue,
+      subtotal,
+      total,
+      totalCost,
+      status: 'Entregado',
+      items: orderItems,
+    };
+
+    const newMovements: StockMovement[] = [];
+    const txId = `tx-${Date.now()}`;
+    const newTx: FinanceTransaction = {
+      id: txId,
+      date: nowIso,
+      type: 'INGRESO',
+      description: `Venta POS ${orderId}`,
+      category: input.priceTier === 'Mayorista' ? 'Ventas Mayoristas' : 'Ventas POS',
+      amount: total,
+      notes: `${input.paymentMethod} - ${customerName}`,
+      orderId,
+    };
+
+    const stockUpdates: { id: string; stock: number }[] = [];
+
+    setState((prev) => {
+      const updatedProducts = prev.products.map((p) => {
+        const soldItem = input.items.find((i) => i.product.id === p.id);
+        if (!soldItem) return p;
+        const nextStock = Math.max(0, p.stock - soldItem.quantity);
+        stockUpdates.push({ id: p.id, stock: nextStock });
+        newMovements.push({
+          id: `mov-${Date.now()}-${p.id}`,
+          date: nowIso,
+          productId: p.id,
+          productCode: p.code,
+          productName: p.name,
+          type: 'SALIDA',
+          quantity: -soldItem.quantity,
+          resultingStock: nextStock,
+          reference: `Venta POS ${orderId} - ${customerName}`,
+        });
+        return { ...p, stock: nextStock };
+      });
+
+      return {
+        ...prev,
+        products: updatedProducts,
+        orders: [newOrder, ...prev.orders],
+        stockHistory: [...newMovements, ...prev.stockHistory],
+        transactions: [newTx, ...prev.transactions],
+      };
+    });
+
+    if (supabase) {
+      void (async () => {
+        await supabase.from('orders').insert({
+          id: newOrder.id,
+          date: newOrder.date,
+          customer_name: newOrder.customerName,
+          customer_phone: newOrder.customerPhone,
+          origin: newOrder.origin,
+          price_tier: newOrder.priceTier,
+          payment_method: newOrder.paymentMethod,
+          discount_type: newOrder.discountType,
+          discount_value: newOrder.discountValue,
+          subtotal: newOrder.subtotal,
+          total: newOrder.total,
+          total_cost: newOrder.totalCost,
+          status: newOrder.status,
+        });
+        await supabase.from('order_items').insert(
+          orderItems.map((i) => ({
+            order_id: newOrder.id,
+            product_id: i.productId,
+            product_code: i.productCode,
+            product_name: i.productName,
+            brand: i.brand,
+            quantity: i.quantity,
+            unit_price: i.unitPrice,
+            cost_price: i.costPrice,
+            subtotal: i.subtotal,
+          }))
+        );
+        for (const u of stockUpdates) {
+          await supabase.from('products').update({ stock: u.stock }).eq('id', u.id);
+        }
+        if (newMovements.length > 0) {
+          await supabase.from('stock_movements').insert(
+            newMovements.map((m) => ({
+              id: m.id,
+              date: m.date,
+              product_id: m.productId,
+              product_code: m.productCode,
+              product_name: m.productName,
+              type: m.type,
+              quantity: m.quantity,
+              resulting_stock: m.resultingStock,
+              reference: m.reference,
+            }))
+          );
+        }
+        await supabase.from('finance_transactions').insert({
+          id: newTx.id,
+          date: newTx.date,
+          type: newTx.type,
+          description: newTx.description,
+          category: newTx.category,
+          amount: newTx.amount,
+          notes: newTx.notes,
+          order_id: newTx.orderId,
+        });
+      })();
+    }
+
+    return newOrder;
+  };
+
+  const deleteOrder = (orderId: string) => {
+    const nowIso = new Date().toISOString();
+    const restoredMovements: StockMovement[] = [];
+    const stockUpdates: { id: string; stock: number }[] = [];
+
+    setState((prev) => {
+      const orderToDelete = prev.orders.find((o) => o.id === orderId);
+      if (!orderToDelete) return prev;
+
+      const updatedProducts = prev.products.map((p) => {
+        const item = orderToDelete.items.find((i) => i.productId === p.id);
+        if (!item) return p;
+        const nextStock = p.stock + item.quantity;
+        stockUpdates.push({ id: p.id, stock: nextStock });
+        restoredMovements.push({
+          id: `mov-rev-${Date.now()}-${p.id}`,
+          date: nowIso,
+          productId: p.id,
+          productCode: p.code,
+          productName: p.name,
+          type: 'ENTRADA',
+          quantity: item.quantity,
+          resultingStock: nextStock,
+          reference: `Anulación Pedido ${orderId}`,
+        });
+        return { ...p, stock: nextStock };
+      });
+
+      return {
+        ...prev,
+        products: updatedProducts,
+        orders: prev.orders.filter((o) => o.id !== orderId),
+        stockHistory: [...restoredMovements, ...prev.stockHistory],
+        transactions: prev.transactions.filter((t) => t.orderId !== orderId),
+      };
+    });
+
+    if (supabase) {
+      void (async () => {
+        for (const u of stockUpdates) {
+          await supabase.from('products').update({ stock: u.stock }).eq('id', u.id);
+        }
+        if (restoredMovements.length > 0) {
+          await supabase.from('stock_movements').insert(
+            restoredMovements.map((m) => ({
+              id: m.id,
+              date: m.date,
+              product_id: m.productId,
+              product_code: m.productCode,
+              product_name: m.productName,
+              type: m.type,
+              quantity: m.quantity,
+              resulting_stock: m.resultingStock,
+              reference: m.reference,
+            }))
+          );
+        }
+        await supabase.from('orders').delete().eq('id', orderId);
+      })();
+    }
+  };
+
+  const updateOrderStatus = (orderId: string, status: OrderStatus) => {
+    setState((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) => (o.id === orderId ? { ...o, status } : o)),
+    }));
+    if (supabase) {
+      void supabase.from('orders').update({ status }).eq('id', orderId);
+    }
+  };
+
+  const addProduct = (product: Omit<Product, 'id'>) => {
+    const id = `prod-${Date.now()}`;
+    const nowIso = new Date().toISOString();
+    const newProduct: Product = { ...product, id };
+    const initialMov: StockMovement | null =
+      newProduct.stock > 0
+        ? {
+          id: `mov-${Date.now()}`,
+          date: nowIso,
+          productId: id,
+          productCode: newProduct.code,
+          productName: newProduct.name,
+          type: 'ENTRADA',
+          quantity: newProduct.stock,
+          resultingStock: newProduct.stock,
+          reference: 'Alta de producto en inventario',
+        }
+        : null;
+
+    setState((prev) => ({
+      ...prev,
+      products: [newProduct, ...prev.products],
+      stockHistory: initialMov ? [initialMov, ...prev.stockHistory] : prev.stockHistory,
+    }));
+
+    if (supabase) {
+      void (async () => {
+        await supabase.from('products').insert({
+          id: newProduct.id,
+          code: newProduct.code,
+          name: newProduct.name,
+          brand: newProduct.brand,
+          category_id: newProduct.categoryId || null,
+          cost_price: newProduct.costPrice,
+          retail_price: newProduct.retailPrice,
+          wholesale_price: newProduct.wholesalePrice,
+          stock: newProduct.stock,
+          min_stock: newProduct.minStock,
+          image_url: newProduct.imageUrl ?? null,
+        });
+        if (initialMov) {
+          await supabase.from('stock_movements').insert({
+            id: initialMov.id,
+            date: initialMov.date,
+            product_id: initialMov.productId,
+            product_code: initialMov.productCode,
+            product_name: initialMov.productName,
+            type: initialMov.type,
+            quantity: initialMov.quantity,
+            resulting_stock: initialMov.resultingStock,
+            reference: initialMov.reference,
+          });
+        }
+      })();
+    }
+  };
+
+  const updateProduct = (id: string, updates: Partial<Product>) => {
+    const nowIso = new Date().toISOString();
+    let adjustMov: StockMovement | null = null;
+
+    setState((prev) => {
+      const existing = prev.products.find((p) => p.id === id);
+      if (!existing) return prev;
+      const updated = { ...existing, ...updates };
+      if (updates.stock !== undefined && updates.stock !== existing.stock) {
+        const diff = updates.stock - existing.stock;
+        adjustMov = {
+          id: `mov-${Date.now()}`,
+          date: nowIso,
+          productId: id,
+          productCode: updated.code,
+          productName: updated.name,
+          type: 'AJUSTE',
+          quantity: diff,
+          resultingStock: updates.stock,
+          reference: 'Ajuste manual de stock',
+        };
+      }
+      return {
+        ...prev,
+        products: prev.products.map((p) => (p.id === id ? updated : p)),
+        stockHistory: adjustMov ? [adjustMov, ...prev.stockHistory] : prev.stockHistory,
+      };
+    });
+
+    if (supabase) {
+      void (async () => {
+        const dbUpdates: Record<string, unknown> = {};
+        if (updates.code !== undefined) dbUpdates.code = updates.code;
+        if (updates.name !== undefined) dbUpdates.name = updates.name;
+        if (updates.brand !== undefined) dbUpdates.brand = updates.brand;
+        if (updates.categoryId !== undefined) dbUpdates.category_id = updates.categoryId || null;
+        if (updates.costPrice !== undefined) dbUpdates.cost_price = updates.costPrice;
+        if (updates.retailPrice !== undefined) dbUpdates.retail_price = updates.retailPrice;
+        if (updates.wholesalePrice !== undefined) dbUpdates.wholesale_price = updates.wholesalePrice;
+        if (updates.stock !== undefined) dbUpdates.stock = updates.stock;
+        if (updates.minStock !== undefined) dbUpdates.min_stock = updates.minStock;
+        if (Object.keys(dbUpdates).length > 0) {
+          await supabase.from('products').update(dbUpdates).eq('id', id);
+        }
+        if (adjustMov) {
+          const m = adjustMov as StockMovement;
+          await supabase.from('stock_movements').insert({
+            id: m.id,
+            date: m.date,
+            product_id: m.productId,
+            product_code: m.productCode,
+            product_name: m.productName,
+            type: m.type,
+            quantity: m.quantity,
+            resulting_stock: m.resultingStock,
+            reference: m.reference,
+          });
+        }
+      })();
+    }
+  };
+
+  const deleteProduct = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      products: prev.products.filter((p) => p.id !== id),
+    }));
+    if (supabase) {
+      void supabase.from('products').delete().eq('id', id);
+    }
+  };
+
+  const restockProduct = (id: string, delta: number, reference = 'Reposición manual') => {
+    if (delta === 0) return;
+    const nowIso = new Date().toISOString();
+    let createdMov: StockMovement | null = null;
+    let nextStockVal: number | null = null;
+
+    setState((prev) => {
+      const existing = prev.products.find((p) => p.id === id);
+      if (!existing) return prev;
+      const nextStock = Math.max(0, existing.stock + delta);
+      nextStockVal = nextStock;
+      const actualDelta = nextStock - existing.stock;
+      createdMov = {
+        id: `mov-${Date.now()}-${id}`,
+        date: nowIso,
+        productId: id,
+        productCode: existing.code,
+        productName: existing.name,
+        type: actualDelta >= 0 ? 'ENTRADA' : 'SALIDA',
+        quantity: actualDelta,
+        resultingStock: nextStock,
+        reference,
+      };
+      return {
+        ...prev,
+        products: prev.products.map((p) => (p.id === id ? { ...p, stock: nextStock } : p)),
+        stockHistory: [createdMov, ...prev.stockHistory],
+      };
+    });
+
+    if (supabase && nextStockVal !== null && createdMov) {
+      const m = createdMov as StockMovement;
+      void (async () => {
+        await supabase.from('products').update({ stock: nextStockVal }).eq('id', id);
+        await supabase.from('stock_movements').insert({
+          id: m.id,
+          date: m.date,
+          product_id: m.productId,
+          product_code: m.productCode,
+          product_name: m.productName,
+          type: m.type,
+          quantity: m.quantity,
+          resulting_stock: m.resultingStock,
+          reference: m.reference,
+        });
+      })();
+    }
+  };
+
+  const bulkAdjustPrices: ErpContextValue['bulkAdjustPrices'] = ({
+    scope,
+    categoryId,
+    productIds,
+    mode,
+    value,
+    target,
+  }) => {
+    const selectedSet = new Set(productIds ?? []);
+    const applyAdjust = (current: number) => {
+      if (mode === 'percent') {
+        return Math.max(0, Math.round(current * (1 + value / 100)));
+      }
+      return Math.max(0, Math.round(current + value));
+    };
+
+    const changedProducts: Product[] = [];
+
+    setState((prev) => ({
+      ...prev,
+      products: prev.products.map((p) => {
+        if (scope === 'category' && categoryId && p.categoryId !== categoryId) return p;
+        if (scope === 'specific' && !selectedSet.has(p.id)) return p;
+        const next: Product = {
+          ...p,
+          costPrice: target === 'cost' ? applyAdjust(p.costPrice) : p.costPrice,
+          retailPrice:
+            target === 'retail' || target === 'both' ? applyAdjust(p.retailPrice) : p.retailPrice,
+          wholesalePrice:
+            (target === 'wholesale' || target === 'both') && p.wholesalePrice > 0
+              ? applyAdjust(p.wholesalePrice)
+              : p.wholesalePrice,
+        };
+        changedProducts.push(next);
+        return next;
+      }),
+    }));
+
+    if (supabase) {
+      void (async () => {
+        for (const p of changedProducts) {
+          await supabase
+            .from('products')
+            .update({
+              cost_price: p.costPrice,
+              retail_price: p.retailPrice,
+              wholesale_price: p.wholesalePrice,
+            })
+            .eq('id', p.id);
+        }
+      })();
+    }
+  };
+
+  const addCategory = (name: string, icon: string) => {
+    const newCat: Category = {
+      id: `cat-${Date.now()}`,
+      name: name.trim().toUpperCase(),
+      slug: slugify(name),
+      icon: icon || '📦',
+      favorite: false,
+    };
+    setState((prev) => ({
+      ...prev,
+      categories: [...prev.categories, newCat],
+    }));
+    if (supabase) {
+      void supabase.from('categories').insert({
+        id: newCat.id,
+        name: newCat.name,
+        slug: newCat.slug,
+        icon: newCat.icon,
+        favorite: newCat.favorite,
+      });
+    }
+  };
+
+  const updateCategory = (id: string, name: string, icon: string) => {
+    const updatedName = name.trim().toUpperCase();
+    const updatedSlug = slugify(name);
+    setState((prev) => ({
+      ...prev,
+      categories: prev.categories.map((c) =>
+        c.id === id ? { ...c, name: updatedName, slug: updatedSlug, icon } : c
+      ),
+    }));
+    if (supabase) {
+      void supabase
+        .from('categories')
+        .update({ name: updatedName, slug: updatedSlug, icon })
+        .eq('id', id);
+    }
+  };
+
+  const deleteCategory = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      categories: prev.categories.filter((c) => c.id !== id),
+    }));
+    if (supabase) {
+      void supabase.from('categories').delete().eq('id', id);
+    }
+  };
+
+  const toggleFavoriteCategory = (id: string) => {
+    let nextFav = false;
+    setState((prev) => ({
+      ...prev,
+      categories: prev.categories.map((c) => {
+        if (c.id !== id) return c;
+        nextFav = !c.favorite;
+        return { ...c, favorite: nextFav };
+      }),
+    }));
+    if (supabase) {
+      void supabase.from('categories').update({ favorite: nextFav }).eq('id', id);
+    }
+  };
+
+  const addTransaction = (tx: Omit<FinanceTransaction, 'id'>) => {
+    const newTx: FinanceTransaction = {
+      ...tx,
+      id: `tx-${Date.now()}`,
+    };
+    setState((prev) => ({
+      ...prev,
+      transactions: [newTx, ...prev.transactions],
+    }));
+    if (supabase) {
+      void supabase.from('finance_transactions').insert({
+        id: newTx.id,
+        date: newTx.date,
+        type: newTx.type,
+        description: newTx.description,
+        category: newTx.category,
+        amount: newTx.amount,
+        notes: newTx.notes,
+        order_id: newTx.orderId ?? null,
+      });
+    }
+  };
+
+  const deleteTransaction = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      transactions: prev.transactions.filter((t) => t.id !== id),
+    }));
+    if (supabase) {
+      void supabase.from('finance_transactions').delete().eq('id', id);
+    }
+  };
+
+  const clearLocalData = () => {
+    setState((prev) => ({ ...EMPTY_STATE, darkMode: prev.darkMode }));
+  };
+
+  return (
+    <ErpContext.Provider
+      value={{
+        ...state,
+        dbMode,
+        isLoading,
+        syncError,
+        toggleDarkMode,
+        completeSale,
+        deleteOrder,
+        updateOrderStatus,
+        addProduct,
+        updateProduct,
+        deleteProduct,
+        restockProduct,
+        bulkAdjustPrices,
+        addCategory,
+        updateCategory,
+        deleteCategory,
+        toggleFavoriteCategory,
+        addTransaction,
+        deleteTransaction,
+        clearLocalData,
+      }}
+    >
+      {children}
+    </ErpContext.Provider>
+  );
+};
+
+export function useErp(): ErpContextValue {
+  const ctx = useContext(ErpContext);
+  if (!ctx) {
+    throw new Error('useErp must be used within ErpProvider');
+  }
+  return ctx;
+}

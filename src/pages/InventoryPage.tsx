@@ -1,0 +1,960 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Search,
+  Plus,
+  SlidersHorizontal,
+  AlertTriangle,
+  Pencil,
+  Trash2,
+  PackagePlus,
+  X,
+} from 'lucide-react';
+import { useErp } from '../store/useErpStore';
+import { Modal } from '../components/Modal';
+import { ConfirmModal } from '../components/ConfirmModal';
+import type { Product } from '../types/erp';
+import { formatARS } from '../utils/format';
+
+type PriceView = 'both' | 'retail' | 'wholesale';
+
+export const InventoryPage: React.FC = () => {
+  const {
+    products,
+    categories,
+    addProduct,
+    updateProduct,
+    deleteProduct,
+    restockProduct,
+    bulkAdjustPrices,
+  } = useErp();
+
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState('all');
+  const [brandFilter, setBrandFilter] = useState('all');
+  const [priceView, setPriceView] = useState<PriceView>('both');
+  const [onlyLowStock, setOnlyLowStock] = useState(false);
+
+  // Modals
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [creatingProduct, setCreatingProduct] = useState(false);
+  const [restockingProduct, setRestockingProduct] = useState<Product | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+
+  // Product Form State
+  const [formCode, setFormCode] = useState('');
+  const [formName, setFormName] = useState('');
+  const [formBrand, setFormBrand] = useState('');
+  const [formCatId, setFormCatId] = useState(categories[0]?.id ?? '');
+  const [formCost, setFormCost] = useState('');
+  const [formRetail, setFormRetail] = useState('');
+  const [formWholesale, setFormWholesale] = useState('');
+  const [formStock, setFormStock] = useState('0');
+  const [formMinStock, setFormMinStock] = useState('5');
+
+  // Restock Form
+  const [restockDelta, setRestockDelta] = useState('10');
+  const [restockNote, setRestockNote] = useState('Reposición de stock');
+
+  // Bulk Price Form
+  const [bulkScope, setBulkScope] = useState<'all' | 'category' | 'specific'>('all');
+  const [bulkCategory, setBulkCategory] = useState(categories[0]?.id ?? '');
+  const [bulkSelectedIds, setBulkSelectedIds] = useState<string[]>([]);
+  const [bulkProductSearch, setBulkProductSearch] = useState('');
+  const [bulkMode, setBulkMode] = useState<'percent' | 'amount'>('percent');
+  const [bulkValue, setBulkValue] = useState('10');
+  const [bulkTarget, setBulkTarget] = useState<'retail' | 'wholesale' | 'both' | 'cost'>('both');
+
+  const categoryMap = useMemo(() => {
+    const m = new Map<string, string>();
+    categories.forEach((c) => m.set(c.id, c.name));
+    return m;
+  }, [categories]);
+
+  const brands = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach((p) => set.add(p.brand));
+    return Array.from(set).sort();
+  }, [products]);
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      if (catFilter !== 'all' && p.categoryId !== catFilter) return false;
+      if (brandFilter !== 'all' && p.brand !== brandFilter) return false;
+      if (onlyLowStock && p.stock > p.minStock) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.code.toLowerCase().includes(q) ||
+        p.brand.toLowerCase().includes(q)
+      );
+    });
+  }, [products, search, catFilter, brandFilter, onlyLowStock]);
+
+  // Live preview for Bulk Price Adjustment
+  const bulkAffectedProducts = useMemo(() => {
+    if (bulkScope === 'all') return products;
+    if (bulkScope === 'category') return products.filter((p) => p.categoryId === bulkCategory);
+    const set = new Set(bulkSelectedIds);
+    return products.filter((p) => set.has(p.id));
+  }, [products, bulkScope, bulkCategory, bulkSelectedIds]);
+
+  const previewAdjusted = (current: number) => {
+    const val = Number(bulkValue) || 0;
+    if (bulkMode === 'percent') return Math.max(0, Math.round(current * (1 + val / 100)));
+    return Math.max(0, Math.round(current + val));
+  };
+
+  const openCreateModal = () => {
+    setFormCode(`TRQ-${Math.floor(1000 + Math.random() * 9000)}`);
+    setFormName('');
+    setFormBrand('');
+    setFormCatId(categories[0]?.id ?? '');
+    setFormCost('');
+    setFormRetail('');
+    setFormWholesale('');
+    setFormStock('0');
+    setFormMinStock('5');
+    setCreatingProduct(true);
+  };
+
+  const openEditModal = (p: Product) => {
+    setFormCode(p.code);
+    setFormName(p.name);
+    setFormBrand(p.brand);
+    setFormCatId(p.categoryId);
+    setFormCost(String(p.costPrice));
+    setFormRetail(String(p.retailPrice));
+    setFormWholesale(String(p.wholesalePrice));
+    setFormStock(String(p.stock));
+    setFormMinStock(String(p.minStock));
+    setEditingProduct(p);
+  };
+
+  const handleSaveProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      code: formCode.trim() || `TRQ-${Date.now().toString().slice(-4)}`,
+      name: formName.trim().toUpperCase(),
+      brand: formBrand.trim().toUpperCase() || 'S/M',
+      categoryId: formCatId,
+      costPrice: Math.max(0, Number(formCost) || 0),
+      retailPrice: Math.max(0, Number(formRetail) || 0),
+      wholesalePrice: Math.max(0, Number(formWholesale) || 0),
+      stock: Math.max(0, Number(formStock) || 0),
+      minStock: Math.max(0, Number(formMinStock) || 0),
+    };
+    if (!payload.name) return;
+
+    if (editingProduct) {
+      updateProduct(editingProduct.id, payload);
+      setEditingProduct(null);
+    } else {
+      addProduct(payload);
+      setCreatingProduct(false);
+    }
+  };
+
+  const handleRestockSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!restockingProduct) return;
+    const delta = Number(restockDelta) || 0;
+    if (delta !== 0) {
+      restockProduct(restockingProduct.id, delta, restockNote.trim() || 'Reposición manual');
+    }
+    setRestockingProduct(null);
+  };
+
+  const handleBulkSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = Number(bulkValue);
+    if (Number.isNaN(val) || val === 0) return;
+    if (bulkAffectedProducts.length === 0) return;
+
+    bulkAdjustPrices({
+      scope: bulkScope,
+      categoryId: bulkCategory,
+      productIds: bulkSelectedIds,
+      mode: bulkMode,
+      value: val,
+      target: bulkTarget,
+    });
+    setBulkModalOpen(false);
+  };
+
+  const toggleBulkProduct = (id: string) => {
+    setBulkSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+            Inventario de Productos
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Control de stock, precios, márgenes y reposición masiva
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={products.length === 0}
+            onClick={() => {
+              if (!bulkCategory && categories[0]) setBulkCategory(categories[0].id);
+              setBulkModalOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 dark:disabled:bg-slate-800 text-white text-xs font-bold shadow-sm transition-all cursor-pointer disabled:cursor-not-allowed"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            Ajuste Masivo de Precios
+          </button>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Nuevo Producto
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            aria-label="Buscar producto por código, nombre o marca"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por código, nombre o marca..."
+            className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder-slate-400"
+          />
+        </div>
+
+        <select
+          aria-label="Filtrar por categoría"
+          value={catFilter}
+          onChange={(e) => setCatFilter(e.target.value)}
+          className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+        >
+          <option value="all">Todas las Categorías</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filtrar por marca"
+          value={brandFilter}
+          onChange={(e) => setBrandFilter(e.target.value)}
+          className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+        >
+          <option value="all">Todas las Marcas</option>
+          {brands.map((b) => (
+            <option key={b} value={b}>
+              {b}
+            </option>
+          ))}
+        </select>
+
+        <div className="inline-flex bg-slate-100 dark:bg-slate-800 rounded-xl p-1">
+          {(
+            [
+              { k: 'both', label: 'Ambos Precios' },
+              { k: 'retail', label: 'Minorista' },
+              { k: 'wholesale', label: 'Mayorista' },
+            ] as const
+          ).map(({ k, label }) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setPriceView(k)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                priceView === k
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setOnlyLowStock(!onlyLowStock)}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+            onlyLowStock
+              ? 'bg-amber-500 text-white border-amber-500'
+              : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          <AlertTriangle className="w-3.5 h-3.5" />
+          Stock Bajo
+        </button>
+      </div>
+
+      {/* Table */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="bg-slate-50/80 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px] border-b border-slate-100 dark:border-slate-800">
+                <th className="py-3.5 px-4 font-semibold">Código / Producto</th>
+                <th className="py-3.5 px-3 font-semibold">Marca</th>
+                <th className="py-3.5 px-3 font-semibold">Categoría</th>
+                <th className="py-3.5 px-3 font-semibold text-right">P. Compra</th>
+                {(priceView === 'both' || priceView === 'retail') && (
+                  <th className="py-3.5 px-3 font-semibold text-right text-sky-600 dark:text-sky-400">
+                    P. Minorista
+                  </th>
+                )}
+                {(priceView === 'both' || priceView === 'wholesale') && (
+                  <th className="py-3.5 px-3 font-semibold text-right text-purple-600 dark:text-purple-400">
+                    P. Mayorista
+                  </th>
+                )}
+                <th className="py-3.5 px-3 font-semibold text-right">Ganancia / Margen</th>
+                <th className="py-3.5 px-3 font-semibold text-center">Stock Actual</th>
+                <th className="py-3.5 px-3 font-semibold text-center">Mínimo</th>
+                <th className="py-3.5 px-4 font-semibold text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredProducts.map((p) => {
+                const profit = p.retailPrice - p.costPrice;
+                const margin = p.costPrice > 0 ? (profit / p.costPrice) * 100 : 0;
+                const isZero = p.stock <= 0;
+                const isLow = p.stock > 0 && p.stock <= p.minStock;
+
+                return (
+                  <tr
+                    key={p.id}
+                    className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors ${
+                      isZero ? 'bg-rose-50/30 dark:bg-rose-500/5' : ''
+                    }`}
+                  >
+                    <td className="py-3.5 px-4">
+                      <div className="font-bold text-slate-900 dark:text-white">{p.name}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">{p.code}</div>
+                    </td>
+                    <td className="py-3.5 px-3 font-medium text-slate-600 dark:text-slate-300">
+                      {p.brand}
+                    </td>
+                    <td className="py-3.5 px-3 text-slate-500 dark:text-slate-400">
+                      {categoryMap.get(p.categoryId) ?? '-'}
+                    </td>
+                    <td className="py-3.5 px-3 text-right font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap tabular-nums">
+                      {formatARS(p.costPrice)}
+                    </td>
+                    {(priceView === 'both' || priceView === 'retail') && (
+                      <td className="py-3.5 px-3 text-right font-extrabold text-slate-900 dark:text-white whitespace-nowrap tabular-nums">
+                        {formatARS(p.retailPrice)}
+                      </td>
+                    )}
+                    {(priceView === 'both' || priceView === 'wholesale') && (
+                      <td className="py-3.5 px-3 text-right font-bold text-purple-600 dark:text-purple-400 whitespace-nowrap tabular-nums">
+                        {p.wholesalePrice > 0 ? (
+                          formatARS(p.wholesalePrice)
+                        ) : (
+                          <span className="text-slate-400 italic font-normal">Sin definir</span>
+                        )}
+                      </td>
+                    )}
+                    <td className="py-3.5 px-3 text-right whitespace-nowrap tabular-nums">
+                      <div
+                        className={`font-bold ${
+                          profit >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {profit >= 0 ? '+' : ''}
+                        {formatARS(profit)}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        ({margin.toFixed(1)}%)
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap tabular-nums">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold ${
+                          isZero
+                            ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400'
+                            : isLow
+                              ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400'
+                              : 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+                        }`}
+                      >
+                        {p.stock} un.
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-3 text-center text-slate-500 dark:text-slate-400 whitespace-nowrap tabular-nums">
+                      {p.minStock} un.
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRestockDelta('10');
+                            setRestockNote('Reposición de stock');
+                            setRestockingProduct(p);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-bold cursor-pointer"
+                        >
+                          <PackagePlus className="w-3.5 h-3.5" />
+                          +Stock
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Editar ${p.name}`}
+                          onClick={() => openEditModal(p)}
+                          title="Editar producto"
+                          className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Eliminar ${p.name}`}
+                          onClick={() => setDeletingProduct(p)}
+                          title="Eliminar producto"
+                          className="p-2 rounded-xl text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {filteredProducts.length === 0 && (
+                <tr>
+                  <td colSpan={10} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                    {products.length === 0
+                      ? 'Inventario vacío. Hacé clic en "+ Nuevo Producto" para cargar tu catálogo.'
+                      : 'No se encontraron productos con los filtros actuales.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Modal: Nuevo / Editar Producto */}
+      <Modal
+        open={creatingProduct || Boolean(editingProduct)}
+        onClose={() => {
+          setCreatingProduct(false);
+          setEditingProduct(null);
+        }}
+        titleId="inv-product-modal-title"
+      >
+        <form onSubmit={handleSaveProduct} className="space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h3 id="inv-product-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
+              {editingProduct ? 'Editar Producto' : 'Nuevo Producto'}
+            </h3>
+            <button
+              type="button"
+              aria-label="Cerrar modal"
+              onClick={() => {
+                setCreatingProduct(false);
+                setEditingProduct(null);
+              }}
+              className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label htmlFor="prod-code" className="font-semibold text-slate-600 dark:text-slate-300">
+                Código / SKU
+              </label>
+              <input
+                id="prod-code"
+                type="text"
+                required
+                value={formCode}
+                onChange={(e) => setFormCode(e.target.value)}
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="prod-brand" className="font-semibold text-slate-600 dark:text-slate-300">
+                Marca
+              </label>
+              <input
+                id="prod-brand"
+                type="text"
+                value={formBrand}
+                onChange={(e) => setFormBrand(e.target.value)}
+                placeholder="Ej: TORQ, TIME, S/M"
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="prod-name" className="font-semibold text-slate-600 dark:text-slate-300">
+                Nombre del Producto
+              </label>
+              <input
+                id="prod-name"
+                type="text"
+                required
+                value={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="prod-cat" className="font-semibold text-slate-600 dark:text-slate-300">
+                Categoría
+              </label>
+              <select
+                id="prod-cat"
+                value={formCatId}
+                onChange={(e) => setFormCatId(e.target.value)}
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+              >
+                {categories.length === 0 && <option value="">Sin categorías</option>}
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.icon} {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="prod-cost" className="font-semibold text-slate-600 dark:text-slate-300">
+                Precio Compra ($)
+              </label>
+              <input
+                id="prod-cost"
+                type="number"
+                min="0"
+                required
+                value={formCost}
+                onChange={(e) => setFormCost(e.target.value)}
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="prod-retail" className="font-semibold text-slate-600 dark:text-slate-300">
+                Precio Minorista ($)
+              </label>
+              <input
+                id="prod-retail"
+                type="number"
+                min="0"
+                required
+                value={formRetail}
+                onChange={(e) => setFormRetail(e.target.value)}
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="prod-wholesale" className="font-semibold text-slate-600 dark:text-slate-300">
+                Precio Mayorista ($)
+              </label>
+              <input
+                id="prod-wholesale"
+                type="number"
+                min="0"
+                value={formWholesale}
+                onChange={(e) => setFormWholesale(e.target.value)}
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="prod-stock" className="font-semibold text-slate-600 dark:text-slate-300">
+                  Stock
+                </label>
+                <input
+                  id="prod-stock"
+                  type="number"
+                  min="0"
+                  required
+                  value={formStock}
+                  onChange={(e) => setFormStock(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums"
+                />
+              </div>
+              <div>
+                <label htmlFor="prod-minstock" className="font-semibold text-slate-600 dark:text-slate-300">
+                  Mínimo
+                </label>
+                <input
+                  id="prod-minstock"
+                  type="number"
+                  min="0"
+                  required
+                  value={formMinStock}
+                  onChange={(e) => setFormMinStock(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setCreatingProduct(false);
+                setEditingProduct(null);
+              }}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+            >
+              Guardar Producto
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal: Reposición Rápida (+Stock) */}
+      <Modal
+        open={Boolean(restockingProduct)}
+        onClose={() => setRestockingProduct(null)}
+        titleId="inv-restock-title"
+        maxWidthClass="max-w-sm"
+      >
+        {restockingProduct && (
+          <form onSubmit={handleRestockSubmit} className="space-y-4">
+            <h3 id="inv-restock-title" className="text-base font-bold text-slate-900 dark:text-white">
+              Reposición de Stock
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {restockingProduct.name} (Stock actual: <strong>{restockingProduct.stock} un.</strong>)
+            </p>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label htmlFor="restock-delta" className="font-semibold text-slate-600 dark:text-slate-300">
+                  Cantidad a sumar (o restar con negativo)
+                </label>
+                <input
+                  id="restock-delta"
+                  type="number"
+                  required
+                  value={restockDelta}
+                  onChange={(e) => setRestockDelta(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums"
+                />
+              </div>
+              <div>
+                <label htmlFor="restock-note" className="font-semibold text-slate-600 dark:text-slate-300">
+                  Motivo / Referencia
+                </label>
+                <input
+                  id="restock-note"
+                  type="text"
+                  value={restockNote}
+                  onChange={(e) => setRestockNote(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRestockingProduct(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+              >
+                Aplicar
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Modal: Ajuste Masivo de Precios con Vista Previa */}
+      <Modal
+        open={bulkModalOpen}
+        onClose={() => setBulkModalOpen(false)}
+        titleId="inv-bulk-title"
+      >
+        <form onSubmit={handleBulkSubmit} className="space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h3 id="inv-bulk-title" className="text-base font-bold text-slate-900 dark:text-white">
+              Ajuste Masivo de Precios
+            </h3>
+            <button
+              type="button"
+              aria-label="Cerrar ajuste masivo"
+              onClick={() => setBulkModalOpen(false)}
+              className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <div>
+              <span className="font-semibold text-slate-600 dark:text-slate-300">
+                Alcance del ajuste
+              </span>
+              <div className="mt-1 grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'Todos' },
+                    { id: 'category', label: 'Por Categoría' },
+                    { id: 'specific', label: 'Específicos' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setBulkScope(opt.id)}
+                    className={`py-2 px-2 rounded-xl font-bold border transition-all cursor-pointer ${
+                      bulkScope === opt.id
+                        ? 'bg-sky-600 text-white border-sky-600'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {bulkScope === 'category' && (
+              <div>
+                <label htmlFor="bulk-cat" className="font-semibold text-slate-600 dark:text-slate-300">
+                  Categoría
+                </label>
+                <select
+                  id="bulk-cat"
+                  value={bulkCategory}
+                  onChange={(e) => setBulkCategory(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {bulkScope === 'specific' && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="bulk-search" className="font-semibold text-slate-600 dark:text-slate-300">
+                    Elegir productos ({bulkSelectedIds.length} seleccionados)
+                  </label>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBulkSelectedIds(products.map((p) => p.id))}
+                      className="text-sky-600 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                    >
+                      Todos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBulkSelectedIds([])}
+                      className="text-slate-500 font-semibold hover:underline cursor-pointer"
+                    >
+                      Limpiar
+                    </button>
+                  </div>
+                </div>
+                <input
+                  id="bulk-search"
+                  type="text"
+                  value={bulkProductSearch}
+                  onChange={(e) => setBulkProductSearch(e.target.value)}
+                  placeholder="Filtrar producto por nombre o código..."
+                  className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+                <div className="max-h-36 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
+                  {products
+                    .filter((p) => {
+                      const q = bulkProductSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q);
+                    })
+                    .map((p) => {
+                      const checked = bulkSelectedIds.includes(p.id);
+                      return (
+                        <label
+                          key={p.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleBulkProduct(p.id)}
+                              className="accent-sky-600 rounded cursor-pointer"
+                            />
+                            <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                              {p.name}
+                            </span>
+                          </div>
+                          <span className="text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                            {formatARS(p.retailPrice)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="bulk-target" className="font-semibold text-slate-600 dark:text-slate-300">
+                Aplicar a
+              </label>
+              <select
+                id="bulk-target"
+                value={bulkTarget}
+                onChange={(e) => setBulkTarget(e.target.value as typeof bulkTarget)}
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+              >
+                <option value="both">Minorista y Mayorista</option>
+                <option value="retail">Solo Minorista</option>
+                <option value="wholesale">Solo Mayorista</option>
+                <option value="cost">Solo Precio Compra</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                  Tipo de ajuste
+                </span>
+                <div className="mt-1 grid grid-cols-2 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setBulkMode('percent')}
+                    className={`py-1.5 rounded-lg font-bold cursor-pointer ${
+                      bulkMode === 'percent'
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    % Porc.
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBulkMode('amount')}
+                    className={`py-1.5 rounded-lg font-bold cursor-pointer ${
+                      bulkMode === 'amount'
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    $ Monto
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="bulk-value" className="font-semibold text-slate-600 dark:text-slate-300">
+                  {bulkMode === 'percent' ? 'Porcentaje (+ o -)' : 'Monto ARS (+ o -)'}
+                </label>
+                <input
+                  id="bulk-value"
+                  type="number"
+                  required
+                  value={bulkValue}
+                  onChange={(e) => setBulkValue(e.target.value)}
+                  placeholder={bulkMode === 'percent' ? 'Ej: 10 o -5' : 'Ej: 1500 o -500'}
+                  className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums"
+                />
+              </div>
+            </div>
+
+            {/* Vista Previa de Impacto */}
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+              <div className="flex items-center justify-between font-bold text-slate-700 dark:text-slate-200">
+                <span>Vista previa del impacto</span>
+                <span className="text-sky-600 dark:text-sky-400 tabular-nums">
+                  {bulkAffectedProducts.length}{' '}
+                  {bulkAffectedProducts.length === 1 ? 'producto afectado' : 'productos afectados'}
+                </span>
+              </div>
+              {bulkAffectedProducts.slice(0, 3).map((p) => {
+                const base =
+                  bulkTarget === 'cost'
+                    ? p.costPrice
+                    : bulkTarget === 'wholesale'
+                      ? p.wholesalePrice
+                      : p.retailPrice;
+                const next = previewAdjusted(base);
+                return (
+                  <div key={p.id} className="flex items-center justify-between text-[11px] tabular-nums">
+                    <span className="truncate text-slate-600 dark:text-slate-300 pr-2">{p.name}</span>
+                    <span className="shrink-0 font-semibold">
+                      <span className="text-slate-400 line-through mr-1.5">{formatARS(base)}</span>
+                      <span className="text-emerald-600 dark:text-emerald-400">{formatARS(next)}</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setBulkModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={bulkAffectedProducts.length === 0}
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 dark:disabled:bg-slate-800 text-white cursor-pointer disabled:cursor-not-allowed"
+            >
+              Confirmar y Aplicar ({bulkAffectedProducts.length})
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Confirmación de eliminación */}
+      <ConfirmModal
+        open={Boolean(deletingProduct)}
+        title={`¿Eliminar ${deletingProduct?.name ?? ''}?`}
+        description="Esta acción quitará el producto del inventario. El historial de movimientos previos se conservará."
+        confirmLabel="Sí, eliminar"
+        onCancel={() => setDeletingProduct(null)}
+        onConfirm={() => {
+          if (deletingProduct) deleteProduct(deletingProduct.id);
+          setDeletingProduct(null);
+        }}
+      />
+    </div>
+  );
+};
