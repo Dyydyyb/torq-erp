@@ -14,6 +14,7 @@ import {
   Menu,
   X,
   Database,
+  LogOut,
 } from 'lucide-react';
 import type { ModuleKey } from '../types/erp';
 import { useErp } from '../store/useErpStore';
@@ -21,6 +22,7 @@ import { useErp } from '../store/useErpStore';
 interface SidebarProps {
   activeModule: ModuleKey;
   onSelectModule: (m: ModuleKey) => void;
+  onLogout: () => void;
 }
 
 const NAV_ITEMS: { key: ModuleKey; label: string; icon: React.FC<{ className?: string }> }[] = [
@@ -34,7 +36,7 @@ const NAV_ITEMS: { key: ModuleKey; label: string; icon: React.FC<{ className?: s
   { key: 'categories', label: 'Categorías', icon: Tags },
 ];
 
-export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule, onLogout }) => {
   const { darkMode, toggleDarkMode, dbMode, isLoading } = useErp();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -122,14 +124,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule }
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-800/50 border border-slate-800">
-          <div className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
-            <UserCheck className="w-4 h-4" />
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-800/50 border border-slate-800">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
+              <UserCheck className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white truncate">TorqVarela</div>
+              <div className="text-[10px] text-slate-400 uppercase tracking-wider">Acceso Total</div>
+            </div>
           </div>
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-white truncate">TORQ Admin</div>
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider">Acceso Total</div>
-          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Cerrar sesión"
+            aria-label="Cerrar sesión"
+            className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-700/50 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </div>

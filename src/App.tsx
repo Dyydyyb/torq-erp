@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useState } from 'react';
 import { ErpProvider, useErp } from './store/useErpStore';
 import { Sidebar } from './components/Sidebar';
+import { LoginPage } from './pages/LoginPage';
 import type { ModuleKey } from './types/erp';
 
 const DashboardPage = lazy(() =>
@@ -26,13 +27,15 @@ const CategoriesPage = lazy(() =>
   import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
 );
 
-const MainShell: React.FC = () => {
+const AUTH_STORAGE_KEY = 'torq_erp_auth_v1';
+
+const MainShell: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
   const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
   const { syncError } = useErp();
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
-      <Sidebar activeModule={activeModule} onSelectModule={setActiveModule} />
+      <Sidebar activeModule={activeModule} onSelectModule={setActiveModule} onLogout={onLogout} />
 
       <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full">
         {syncError && (
@@ -62,9 +65,35 @@ const MainShell: React.FC = () => {
 };
 
 export function App() {
+  const [authenticated, setAuthenticated] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(AUTH_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleLogin = () => {
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEY, 'true');
+    } catch {
+      // Ignore
+    }
+    setAuthenticated(true);
+  };
+
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+    setAuthenticated(false);
+  };
+
   return (
     <ErpProvider>
-      <MainShell />
+      {authenticated ? <MainShell onLogout={handleLogout} /> : <LoginPage onSuccess={handleLogin} />}
     </ErpProvider>
   );
 }
