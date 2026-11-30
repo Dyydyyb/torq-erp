@@ -1,26 +1,31 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpRight, ArrowDownLeft, Sliders } from 'lucide-react';
+import { ArrowUpRight, ArrowDownLeft, Sliders, Search } from 'lucide-react';
 import { useErp } from '../store/useErpStore';
 import { formatDateTime } from '../utils/format';
 
 export const StockHistoryPage: React.FC = () => {
   const { stockHistory, products } = useErp();
 
+  const [search, setSearch] = useState('');
   const [productFilter, setProductFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
   const filteredMovements = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return stockHistory.filter((m) => {
       if (productFilter !== 'all' && m.productId !== productFilter) return false;
       if (typeFilter !== 'all' && m.type !== typeFilter) return false;
       const day = m.date.slice(0, 10);
       if (dateFrom && day < dateFrom) return false;
       if (dateTo && day > dateTo) return false;
+      if (q && !m.productCode.toLowerCase().includes(q) && !m.productName.toLowerCase().includes(q)) {
+        return false;
+      }
       return true;
     });
-  }, [stockHistory, productFilter, typeFilter, dateFrom, dateTo]);
+  }, [stockHistory, search, productFilter, typeFilter, dateFrom, dateTo]);
 
   return (
     <div className="space-y-6">
@@ -35,6 +40,17 @@ export const StockHistoryPage: React.FC = () => {
 
       {/* Filters */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            aria-label="Buscar por código o nombre de producto"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por código o producto..."
+            className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder-slate-400"
+          />
+        </div>
         <select
           aria-label="Filtrar movimientos por producto"
           value={productFilter}

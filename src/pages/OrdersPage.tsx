@@ -22,7 +22,10 @@ export const OrdersPage: React.FC = () => {
       return (
         o.id.toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
-        o.customerPhone.toLowerCase().includes(q)
+        o.customerPhone.toLowerCase().includes(q) ||
+        o.items.some(
+          (i) => i.productCode.toLowerCase().includes(q) || i.productName.toLowerCase().includes(q)
+        )
       );
     });
   }, [orders, search, statusFilter]);
@@ -47,7 +50,7 @@ export const OrdersPage: React.FC = () => {
             aria-label="Buscar por orden, cliente o teléfono"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por orden, cliente o teléfono..."
+            placeholder="Buscar por orden, cliente, teléfono o código de producto..."
             className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder-slate-400"
           />
         </div>

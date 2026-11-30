@@ -51,6 +51,7 @@ export const InventoryPage: React.FC = () => {
   const [formWholesale, setFormWholesale] = useState('');
   const [formStock, setFormStock] = useState('0');
   const [formMinStock, setFormMinStock] = useState('5');
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Restock Form
   const [restockDelta, setRestockDelta] = useState('10');
@@ -107,6 +108,7 @@ export const InventoryPage: React.FC = () => {
   };
 
   const openCreateModal = () => {
+    setFormError(null);
     setFormCode(`TRQ-${Math.floor(1000 + Math.random() * 9000)}`);
     setFormName('');
     setFormBrand('');
@@ -120,6 +122,7 @@ export const InventoryPage: React.FC = () => {
   };
 
   const openEditModal = (p: Product) => {
+    setFormError(null);
     setFormCode(p.code);
     setFormName(p.name);
     setFormBrand(p.brand);
@@ -134,8 +137,17 @@ export const InventoryPage: React.FC = () => {
 
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedCode = (formCode.trim() || `TRQ-${Date.now().toString().slice(-4)}`).toUpperCase();
+    const duplicate = products.find(
+      (p) => p.code.toUpperCase() === normalizedCode && p.id !== editingProduct?.id
+    );
+    if (duplicate) {
+      setFormError(`Ya existe un producto con el código "${normalizedCode}" (${duplicate.name}).`);
+      return;
+    }
+
     const payload = {
-      code: formCode.trim() || `TRQ-${Date.now().toString().slice(-4)}`,
+      code: normalizedCode,
       name: formName.trim().toUpperCase(),
       brand: formBrand.trim().toUpperCase() || 'S/M',
       categoryId: formCatId,
@@ -147,6 +159,7 @@ export const InventoryPage: React.FC = () => {
     };
     if (!payload.name) return;
 
+    setFormError(null);
     if (editingProduct) {
       updateProduct(editingProduct.id, payload);
       setEditingProduct(null);
@@ -347,7 +360,9 @@ export const InventoryPage: React.FC = () => {
                   >
                     <td className="py-3.5 px-4">
                       <div className="font-bold text-slate-900 dark:text-white">{p.name}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">{p.code}</div>
+                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[11px] font-semibold text-sky-600 dark:text-sky-400">
+                        {p.code}
+                      </span>
                     </td>
                     <td className="py-3.5 px-3 font-medium text-slate-600 dark:text-slate-300">
                       {p.brand}
@@ -482,6 +497,11 @@ export const InventoryPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {formError && (
+              <div className="sm:col-span-2 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold">
+                {formError}
+              </div>
+            )}
             <div>
               <label htmlFor="prod-code" className="font-semibold text-slate-600 dark:text-slate-300">
                 Código / SKU

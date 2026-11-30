@@ -371,7 +371,10 @@ export const PosPage: React.FC = () => {
                         {product.name}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                        {formatARS(unitPrice)} c/u · Sub: {formatARS(unitPrice * quantity)}
+                        <span className="font-mono text-sky-600 dark:text-sky-400 mr-1.5">
+                          {product.code}
+                        </span>
+                        · {formatARS(unitPrice)} c/u · Sub: {formatARS(unitPrice * quantity)}
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -667,7 +670,10 @@ export const PosPage: React.FC = () => {
                   {confirmedOrder.items.map((item, idx) => (
                     <tr key={idx}>
                       <td className="py-2 px-3 font-semibold text-slate-900 dark:text-white">
-                        {item.productName}
+                        <div>{item.productName}</div>
+                        <div className="font-mono text-[10px] text-sky-600 dark:text-sky-400">
+                          {item.productCode}
+                        </div>
                       </td>
                       <td className="py-2 px-3 text-center text-slate-600 dark:text-slate-300 tabular-nums">
                         {item.quantity}
