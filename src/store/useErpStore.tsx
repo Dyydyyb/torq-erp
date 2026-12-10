@@ -156,6 +156,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           minStock: Number(r.min_stock),
           imageUrl: r.image_url ?? undefined,
           description: r.description ?? undefined,
+          createdAt: r.created_at ?? undefined,
         }));
 
         const orders: Order[] = (ordRes.data ?? []).map((r) => ({

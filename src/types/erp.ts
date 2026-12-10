@@ -35,6 +35,7 @@ export interface Product {
   minStock: number;
   imageUrl?: string;
   description?: string;
+  createdAt?: string;
 }
 
 export interface OrderItem {

@@ -72,7 +72,14 @@ export const CatalogWebsitePage: React.FC = () => {
   const [slideIdx, setSlideIdx] = useState(0);
   const [search, setSearch] = useState('');
   const [selectedCat, setSelectedCat] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>('newest');
+  const [visibleCount, setVisibleCount] = useState(24);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+
+  // Reset pagination when filters change
+  useEffect(() => {
+    setVisibleCount(24);
+  }, [search, selectedCat, sortBy]);
 
   // Auto-advance hero slider
   useEffect(() => {
@@ -100,7 +107,7 @@ export const CatalogWebsitePage: React.FC = () => {
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return products.filter((p) => {
+    const list = products.filter((p) => {
       if (selectedCat !== 'all' && p.categoryId !== selectedCat) return false;
       if (!q) return true;
       return (
@@ -110,7 +117,21 @@ export const CatalogWebsitePage: React.FC = () => {
         (p.description && p.description.toLowerCase().includes(q))
       );
     });
-  }, [products, search, selectedCat]);
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'price_asc') return a.retailPrice - b.retailPrice;
+      if (sortBy === 'price_desc') return b.retailPrice - a.retailPrice;
+      // 'newest'
+      const da = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const db = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return db - da;
+    });
+  }, [products, search, selectedCat, sortBy]);
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleCount),
+    [filteredProducts, visibleCount]
+  );
 
   const currentSlide = HERO_SLIDES[slideIdx];
 
@@ -177,8 +198,8 @@ export const CatalogWebsitePage: React.FC = () => {
           </div>
         ))}
 
-        {/* Hero Copy */}
-        <div className="relative z-20 max-w-7xl mx-auto h-full px-4 sm:px-6 flex flex-col justify-end pb-14 sm:pb-20">
+        {/* Hero Copy (Positioned higher for immediate visibility) */}
+        <div className="relative z-20 max-w-7xl mx-auto h-full px-4 sm:px-6 flex flex-col justify-center pb-8">
           <div key={currentSlide.id} className="max-w-2xl space-y-3 animate-torq-fade-up">
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-bold backdrop-blur-xs">
               <Sparkles className="w-3.5 h-3.5" />
@@ -249,8 +270,20 @@ export const CatalogWebsitePage: React.FC = () => {
               Tocá cualquier producto para ver su ficha completa y descripción.
             </p>
           </div>
-          <div className="text-xs font-semibold text-slate-500 tabular-nums">
-            {filteredProducts.length} productos mostrados
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              aria-label="Ordenar productos"
+              className="px-3.5 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-bold text-slate-800 cursor-pointer"
+            >
+              <option value="newest">Más recientes</option>
+              <option value="price_asc">Precio: Menor a mayor</option>
+              <option value="price_desc">Precio: Mayor a menor</option>
+            </select>
+            <div className="text-xs font-semibold text-slate-500 tabular-nums">
+              Mostrando {visibleProducts.length} de {filteredProducts.length}
+            </div>
           </div>
         </div>
 
@@ -300,8 +333,9 @@ export const CatalogWebsitePage: React.FC = () => {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-            {filteredProducts.map((p, idx) => {
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+              {visibleProducts.map((p, idx) => {
               const imgUrl = normalizeImageUrl(p.imageUrl);
               const cat = categoryMap.get(p.categoryId);
               return (
@@ -371,7 +405,21 @@ export const CatalogWebsitePage: React.FC = () => {
                 </button>
               );
             })}
-          </div>
+            </div>
+
+            {visibleCount < filteredProducts.length && (
+              <div className="pt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + 24)}
+                  className="px-6 py-3 rounded-2xl bg-[#0b1120] hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-md transition-all cursor-pointer"
+                >
+                  Ver más productos ({Math.min(24, filteredProducts.length - visibleCount)} más · quedan{' '}
+                  {filteredProducts.length - visibleCount})
+                </button>
+              </div>
+            )}
+          </>
         )}
       </main>
 
