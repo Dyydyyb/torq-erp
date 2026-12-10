@@ -11,16 +11,30 @@ import {
   Star,
   FileSpreadsheet,
   Upload,
+  ShoppingCart,
+  Download,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useErp, type ExcelImportResult, type ExcelProductRow } from '../store/useErpStore';
 import { Modal } from '../components/Modal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import type { Product } from '../types/erp';
-import { formatARS } from '../utils/format';
+import { formatARS, toInputDate } from '../utils/format';
 import { normalizeImageUrl } from '../utils/media';
 
 type PriceView = 'both' | 'retail' | 'wholesale';
+
+interface PurchaseOrderItem {
+  key: string;
+  productId?: string;
+  code: string;
+  name: string;
+  categoryName: string;
+  currentStock: number | null;
+  quantityToBuy: number;
+  unitCost: number;
+  isCustom: boolean;
+}
 
 function normalizeHeader(h: unknown): string {
   return String(h ?? '')
@@ -172,6 +186,16 @@ export const InventoryPage: React.FC = () => {
   const [excelUpdateExisting, setExcelUpdateExisting] = useState(false);
   const [excelImporting, setExcelImporting] = useState(false);
   const [excelResult, setExcelResult] = useState<ExcelImportResult | null>(null);
+
+  // Purchase Order List State
+  const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
+  const [purchaseItems, setPurchaseItems] = useState<PurchaseOrderItem[]>([]);
+  const [purchaseAddSearch, setPurchaseAddSearch] = useState('');
+  const [customOrderName, setCustomOrderName] = useState('');
+  const [customOrderCode, setCustomOrderCode] = useState('');
+  const [customOrderCat, setCustomOrderCat] = useState('');
+  const [customOrderQty, setCustomOrderQty] = useState('1');
+  const [customOrderCost, setCustomOrderCost] = useState('');
 
   // Product Form State
   const [formCode, setFormCode] = useState('');
@@ -384,6 +408,14 @@ export const InventoryPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
+            onClick={() => setPurchaseModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+          >
+            <ShoppingCart className="w-4 h-4" />
+            Pedido Compra{purchaseItems.length > 0 ? ` (${purchaseItems.length})` : ''}
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setExcelModalOpen(true);
               setExcelParseError(null);
@@ -502,6 +534,45 @@ export const InventoryPage: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="bg-slate-50/80 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px] border-b border-slate-100 dark:border-slate-800">
+                <th className="py-3.5 pl-4 pr-2 w-8">
+                  <input
+                    type="checkbox"
+                    aria-label="Seleccionar todos los productos visibles para pedido"
+                    checked={
+                      filteredProducts.length > 0 &&
+                      filteredProducts.every((p) =>
+                        purchaseItems.some((item) => item.productId === p.id)
+                      )
+                    }
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setPurchaseItems((prev) => {
+                          const existingIds = new Set(prev.map((i) => i.productId).filter(Boolean));
+                          const toAdd: PurchaseOrderItem[] = filteredProducts
+                            .filter((p) => !existingIds.has(p.id))
+                            .map((p) => ({
+                              key: `inv-${p.id}`,
+                              productId: p.id,
+                              code: p.code,
+                              name: p.name,
+                              categoryName: categoryMap.get(p.categoryId) ?? '-',
+                              currentStock: p.stock,
+                              quantityToBuy: Math.max(1, p.minStock > p.stock ? p.minStock - p.stock : 1),
+                              unitCost: p.costPrice,
+                              isCustom: false,
+                            }));
+                          return [...prev, ...toAdd];
+                        });
+                      } else {
+                        const visibleIds = new Set(filteredProducts.map((p) => p.id));
+                        setPurchaseItems((prev) =>
+                          prev.filter((i) => !i.productId || !visibleIds.has(i.productId))
+                        );
+                      }
+                    }}
+                    className="rounded border-slate-300 dark:border-slate-600 cursor-pointer"
+                  />
+                </th>
                 <th className="py-3.5 px-4 font-semibold">Código / Producto</th>
                 <th className="py-3.5 px-3 font-semibold">Marca</th>
                 <th className="py-3.5 px-3 font-semibold">Categoría</th>
@@ -536,6 +607,39 @@ export const InventoryPage: React.FC = () => {
                       isZero ? 'bg-rose-50/30 dark:bg-rose-500/5' : ''
                     }`}
                   >
+                    <td className="py-3.5 pl-4 pr-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Seleccionar ${p.name} para pedido`}
+                        checked={purchaseItems.some((item) => item.productId === p.id)}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setPurchaseItems((prev) => [
+                              ...prev,
+                              {
+                                key: `inv-${p.id}`,
+                                productId: p.id,
+                                code: p.code,
+                                name: p.name,
+                                categoryName: categoryMap.get(p.categoryId) ?? '-',
+                                currentStock: p.stock,
+                                quantityToBuy: Math.max(
+                                  1,
+                                  p.minStock > p.stock ? p.minStock - p.stock : 1
+                                ),
+                                unitCost: p.costPrice,
+                                isCustom: false,
+                              },
+                            ]);
+                          } else {
+                            setPurchaseItems((prev) =>
+                              prev.filter((item) => item.productId !== p.id)
+                            );
+                          }
+                        }}
+                        className="rounded border-slate-300 dark:border-slate-600 cursor-pointer"
+                      />
+                    </td>
                     <td className="py-3.5 px-4">
                       <div className="font-bold text-slate-900 dark:text-white">{p.name}</div>
                       <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[11px] font-semibold text-sky-600 dark:text-sky-400">
@@ -1442,6 +1546,365 @@ export const InventoryPage: React.FC = () => {
             >
               {excelImporting ? 'Importando...' : `Importar (${excelRows.length})`}
             </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal Pedido de Compra (Excel) */}
+      <Modal
+        open={purchaseModalOpen}
+        onClose={() => setPurchaseModalOpen(false)}
+        titleId="purchase-order-modal-title"
+        maxWidthClass="max-w-4xl"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2
+                id="purchase-order-modal-title"
+                className="text-lg font-bold text-slate-900 dark:text-white"
+              >
+                Armar Pedido de Compra (Excel)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Seleccioná productos del inventario, agregá productos particulares y descargá la lista en Excel
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Cerrar"
+              onClick={() => setPurchaseModalOpen(false)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Acciones rápidas: stock bajo + buscador de inventario */}
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                aria-label="Buscar producto del inventario para agregar al pedido"
+                value={purchaseAddSearch}
+                onChange={(e) => setPurchaseAddSearch(e.target.value)}
+                placeholder="Buscar producto del inventario para agregar..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+              />
+              {purchaseAddSearch.trim() && (
+                <div className="absolute z-20 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg divide-y divide-slate-100 dark:divide-slate-800">
+                  {products
+                    .filter((p) => {
+                      const q = purchaseAddSearch.trim().toLowerCase();
+                      return (
+                        p.name.toLowerCase().includes(q) ||
+                        p.code.toLowerCase().includes(q) ||
+                        p.brand.toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 12)
+                    .map((p) => {
+                      const already = purchaseItems.some((i) => i.productId === p.id);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            if (!already) {
+                              setPurchaseItems((prev) => [
+                                ...prev,
+                                {
+                                  key: `inv-${p.id}`,
+                                  productId: p.id,
+                                  code: p.code,
+                                  name: p.name,
+                                  categoryName: categoryMap.get(p.categoryId) ?? '-',
+                                  currentStock: p.stock,
+                                  quantityToBuy: Math.max(
+                                    1,
+                                    p.minStock > p.stock ? p.minStock - p.stock : 1
+                                  ),
+                                  unitCost: p.costPrice,
+                                  isCustom: false,
+                                },
+                              ]);
+                            }
+                            setPurchaseAddSearch('');
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span className="truncate font-medium text-slate-800 dark:text-slate-100">
+                            <span className="font-mono text-sky-600 dark:text-sky-400 mr-1.5">
+                              {p.code}
+                            </span>
+                            {p.name}
+                          </span>
+                          <span className="text-[11px] text-slate-400 shrink-0">
+                            {already ? 'Ya agregado' : `Stock: ${p.stock}`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPurchaseItems((prev) => {
+                  const existingIds = new Set(prev.map((i) => i.productId).filter(Boolean));
+                  const lowItems: PurchaseOrderItem[] = products
+                    .filter((p) => p.stock <= p.minStock && !existingIds.has(p.id))
+                    .map((p) => ({
+                      key: `inv-${p.id}`,
+                      productId: p.id,
+                      code: p.code,
+                      name: p.name,
+                      categoryName: categoryMap.get(p.categoryId) ?? '-',
+                      currentStock: p.stock,
+                      quantityToBuy: Math.max(1, p.minStock * 2 - p.stock),
+                      unitCost: p.costPrice,
+                      isCustom: false,
+                    }));
+                  return [...prev, ...lowItems];
+                });
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-500/25 cursor-pointer shrink-0"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Agregar Stock Bajo
+            </button>
+          </div>
+
+          {/* Agregar producto particular */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const cleanName = customOrderName.trim();
+              if (!cleanName) return;
+              const qty = Math.max(1, Math.round(Number(customOrderQty) || 1));
+              const cost = Math.max(0, Number(customOrderCost) || 0);
+              setPurchaseItems((prev) => [
+                ...prev,
+                {
+                  key: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  code: customOrderCode.trim() || '-',
+                  name: cleanName,
+                  categoryName: customOrderCat.trim().toUpperCase() || 'PARTICULAR',
+                  currentStock: null,
+                  quantityToBuy: qty,
+                  unitCost: cost,
+                  isCustom: true,
+                },
+              ]);
+              setCustomOrderName('');
+              setCustomOrderCode('');
+              setCustomOrderCat('');
+              setCustomOrderQty('1');
+              setCustomOrderCost('');
+            }}
+            className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-2"
+          >
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Agregar Producto Particular (manual)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input
+                type="text"
+                required
+                value={customOrderName}
+                onChange={(e) => setCustomOrderName(e.target.value)}
+                placeholder="Nombre del producto *"
+                className="sm:col-span-4 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+              />
+              <input
+                type="text"
+                value={customOrderCode}
+                onChange={(e) => setCustomOrderCode(e.target.value)}
+                placeholder="Código (opc.)"
+                className="sm:col-span-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+              />
+              <input
+                type="text"
+                value={customOrderCat}
+                onChange={(e) => setCustomOrderCat(e.target.value)}
+                placeholder="Categoría (opc.)"
+                className="sm:col-span-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+              />
+              <input
+                type="number"
+                min="1"
+                required
+                value={customOrderQty}
+                onChange={(e) => setCustomOrderQty(e.target.value)}
+                placeholder="Cant."
+                className="sm:col-span-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white tabular-nums"
+              />
+              <input
+                type="number"
+                min="0"
+                value={customOrderCost}
+                onChange={(e) => setCustomOrderCost(e.target.value)}
+                placeholder="Costo $"
+                className="sm:col-span-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white tabular-nums"
+              />
+              <button
+                type="submit"
+                className="sm:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </form>
+
+          {/* Tabla de lista de compra */}
+          {purchaseItems.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-400 dark:text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+              Todavía no hay productos en el pedido. Seleccionalos desde la tabla de inventario, usá el buscador o agregá uno particular arriba.
+            </div>
+          ) : (
+            <div className="max-h-72 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <table className="w-full text-left text-[11px]">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 uppercase sticky top-0">
+                  <tr>
+                    <th className="py-2 px-3">Código</th>
+                    <th className="py-2 px-3">Producto</th>
+                    <th className="py-2 px-3">Categoría</th>
+                    <th className="py-2 px-3 text-center">Stock</th>
+                    <th className="py-2 px-3 text-center">Cantidad</th>
+                    <th className="py-2 px-3 text-right">Costo Unit.</th>
+                    <th className="py-2 px-3 text-right">Subtotal</th>
+                    <th className="py-2 px-2"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {purchaseItems.map((item) => (
+                    <tr key={item.key} className="text-slate-700 dark:text-slate-300">
+                      <td className="py-2 px-3 font-mono font-semibold">{item.code}</td>
+                      <td className="py-2 px-3">
+                        <div className="font-semibold text-slate-900 dark:text-white">{item.name}</div>
+                        {item.isCustom && (
+                          <span className="text-[10px] font-semibold text-indigo-500">
+                            Particular
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3">{item.categoryName}</td>
+                      <td className="py-2 px-3 text-center tabular-nums">
+                        {item.currentStock === null ? '-' : item.currentStock}
+                      </td>
+                      <td className="py-2 px-3 text-center">
+                        <input
+                          type="number"
+                          min="1"
+                          aria-label={`Cantidad a comprar de ${item.name}`}
+                          value={item.quantityToBuy}
+                          onChange={(e) => {
+                            const val = Math.max(1, Math.round(Number(e.target.value) || 1));
+                            setPurchaseItems((prev) =>
+                              prev.map((x) =>
+                                x.key === item.key ? { ...x, quantityToBuy: val } : x
+                              )
+                            );
+                          }}
+                          className="w-16 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center font-bold tabular-nums"
+                        />
+                      </td>
+                      <td className="py-2 px-3 text-right">
+                        <input
+                          type="number"
+                          min="0"
+                          aria-label={`Costo unitario de ${item.name}`}
+                          value={item.unitCost}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            setPurchaseItems((prev) =>
+                              prev.map((x) => (x.key === item.key ? { ...x, unitCost: val } : x))
+                            );
+                          }}
+                          className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-right tabular-nums"
+                        />
+                      </td>
+                      <td className="py-2 px-3 text-right font-bold tabular-nums">
+                        {formatARS(item.quantityToBuy * item.unitCost)}
+                      </td>
+                      <td className="py-2 px-2 text-right">
+                        <button
+                          type="button"
+                          aria-label={`Quitar ${item.name}`}
+                          onClick={() =>
+                            setPurchaseItems((prev) => prev.filter((x) => x.key !== item.key))
+                          }
+                          className="p-1 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Totales y descarga */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+              <span className="font-bold">{purchaseItems.length}</span> producto(s) ·{' '}
+              <span className="font-bold">
+                {purchaseItems.reduce((s, i) => s + i.quantityToBuy, 0)}
+              </span>{' '}
+              unidades · Costo estimado:{' '}
+              <span className="font-extrabold text-slate-900 dark:text-white">
+                {formatARS(purchaseItems.reduce((s, i) => s + i.quantityToBuy * i.unitCost, 0))}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {purchaseItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPurchaseItems([])}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
+                >
+                  Vaciar lista
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPurchaseModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                Cerrar
+              </button>
+              <button
+                type="button"
+                disabled={purchaseItems.length === 0}
+                onClick={() => {
+                  if (purchaseItems.length === 0) return;
+                  const rowsForExcel = purchaseItems.map((item) => ({
+                    Código: item.code,
+                    Producto: item.name,
+                    Categoría: item.categoryName,
+                    'Stock Actual': item.currentStock === null ? '-' : item.currentStock,
+                    'Cantidad a Comprar': item.quantityToBuy,
+                    'Precio Compra Unit.': item.unitCost,
+                    'Subtotal Estimado': item.quantityToBuy * item.unitCost,
+                    Origen: item.isCustom ? 'Particular' : 'Inventario',
+                  }));
+                  const ws = XLSX.utils.json_to_sheet(rowsForExcel);
+                  const wb = XLSX.utils.book_new();
+                  XLSX.utils.book_append_sheet(wb, ws, 'Pedido Compra');
+                  XLSX.writeFile(wb, `pedido-compra-torq-${toInputDate(new Date())}.xlsx`);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-500 disabled:bg-slate-300 dark:disabled:bg-slate-800 text-white cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Download className="w-4 h-4" />
+                Descargar Excel (.xlsx)
+              </button>
+            </div>
           </div>
         </div>
       </Modal>
