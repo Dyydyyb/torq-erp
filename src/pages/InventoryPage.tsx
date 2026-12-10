@@ -9,8 +9,11 @@ import {
   PackagePlus,
   X,
   Star,
+  FileSpreadsheet,
+  Upload,
 } from 'lucide-react';
-import { useErp } from '../store/useErpStore';
+import * as XLSX from 'xlsx';
+import { useErp, type ExcelImportResult, type ExcelProductRow } from '../store/useErpStore';
 import { Modal } from '../components/Modal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import type { Product } from '../types/erp';
@@ -19,11 +22,129 @@ import { normalizeImageUrl } from '../utils/media';
 
 type PriceView = 'both' | 'retail' | 'wholesale';
 
+function normalizeHeader(h: unknown): string {
+  return String(h ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+function parseNumberCell(val: unknown): number {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const raw = String(val ?? '').trim().replace(/[$\s]/g, '');
+  if (!raw) return 0;
+  // Handle Argentine format like 28.450 or 28.450,50 vs 28450.50
+  const hasComma = raw.includes(',');
+  const hasDot = raw.includes('.');
+  let cleaned = raw;
+  if (hasComma && hasDot) {
+    cleaned = raw.replace(/\./g, '').replace(',', '.');
+  } else if (hasComma) {
+    cleaned = raw.replace(',', '.');
+  } else if (hasDot && /^\d{1,3}(\.\d{3})+$/.test(raw)) {
+    cleaned = raw.replace(/\./g, '');
+  }
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function parseExcelProductRows(buffer: ArrayBuffer): ExcelProductRow[] {
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const firstSheetName = wb.SheetNames[0];
+  if (!firstSheetName) return [];
+  const sheet = wb.Sheets[firstSheetName];
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
+
+  let headerRowIdx = -1;
+  const colMap: Record<string, number> = {};
+
+  for (let r = 0; r < Math.min(10, matrix.length); r++) {
+    const row = matrix[r] ?? [];
+    const candidateMap: Record<string, number> = {};
+    row.forEach((cell, idx) => {
+      const h = normalizeHeader(cell);
+      if (!h) return;
+      if (['producto', 'productos', 'nombre', 'articulo', 'item'].includes(h)) {
+        candidateMap.name = idx;
+      } else if (['codigo', 'cod', 'sku'].includes(h)) {
+        candidateMap.code = idx;
+      } else if (['stock', 'cantidad', 'cant', 'existencia'].includes(h)) {
+        candidateMap.stock = idx;
+      } else if (['categoria', 'categorias', 'rubro', 'familia'].includes(h)) {
+        candidateMap.categoryName = idx;
+      } else if (['precio compra', 'costo', 'compra', 'p. compra', 'precio costo'].includes(h)) {
+        candidateMap.costPrice = idx;
+      } else if (['precio venta', 'venta', 'minorista', 'precio minorista', 'p. venta'].includes(h)) {
+        candidateMap.retailPrice = idx;
+      } else if (['precio mayorista', 'mayorista', 'p. mayorista'].includes(h)) {
+        candidateMap.wholesalePrice = idx;
+      } else if (['marca'].includes(h)) {
+        candidateMap.brand = idx;
+      } else if (['imagen', 'foto', 'url', 'image'].includes(h)) {
+        candidateMap.imageUrl = idx;
+      } else if (['descripcion', 'detalle'].includes(h)) {
+        candidateMap.description = idx;
+      }
+    });
+
+    if (candidateMap.name !== undefined && candidateMap.code !== undefined) {
+      headerRowIdx = r;
+      Object.assign(colMap, candidateMap);
+      break;
+    }
+  }
+
+  if (headerRowIdx === -1) {
+    throw new Error(
+      'No se encontraron las columnas requeridas ("producto" y "codigo") en las primeras filas del Excel.'
+    );
+  }
+
+  const parsed: ExcelProductRow[] = [];
+  for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+    const row = matrix[r] ?? [];
+    const name = String(row[colMap.name] ?? '').trim();
+    const code = String(row[colMap.code] ?? '').trim();
+    if (!name && !code) continue;
+    if (!name || !code) continue;
+
+    const imageRaw = colMap.imageUrl !== undefined ? String(row[colMap.imageUrl] ?? '').trim() : '';
+
+    parsed.push({
+      code,
+      name,
+      brand: colMap.brand !== undefined ? String(row[colMap.brand] ?? '').trim() || 'S/M' : 'S/M',
+      categoryName:
+        colMap.categoryName !== undefined
+          ? String(row[colMap.categoryName] ?? '').trim().toUpperCase()
+          : '',
+      stock: colMap.stock !== undefined ? Math.max(0, Math.round(parseNumberCell(row[colMap.stock]))) : 0,
+      costPrice: colMap.costPrice !== undefined ? Math.max(0, parseNumberCell(row[colMap.costPrice])) : 0,
+      retailPrice:
+        colMap.retailPrice !== undefined ? Math.max(0, parseNumberCell(row[colMap.retailPrice])) : 0,
+      wholesalePrice:
+        colMap.wholesalePrice !== undefined
+          ? Math.max(0, parseNumberCell(row[colMap.wholesalePrice]))
+          : 0,
+      imageUrl: imageRaw ? normalizeImageUrl(imageRaw) : undefined,
+      description:
+        colMap.description !== undefined
+          ? String(row[colMap.description] ?? '').trim() || undefined
+          : undefined,
+    });
+  }
+
+  return parsed;
+}
+
 export const InventoryPage: React.FC = () => {
   const {
     products,
     categories,
     addProduct,
+    importProductsFromExcel,
     updateProduct,
     deleteProduct,
     restockProduct,
@@ -42,6 +163,15 @@ export const InventoryPage: React.FC = () => {
   const [restockingProduct, setRestockingProduct] = useState<Product | null>(null);
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
+
+  // Excel Import State
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [excelFileName, setExcelFileName] = useState('');
+  const [excelRows, setExcelRows] = useState<ExcelProductRow[]>([]);
+  const [excelParseError, setExcelParseError] = useState<string | null>(null);
+  const [excelUpdateExisting, setExcelUpdateExisting] = useState(false);
+  const [excelImporting, setExcelImporting] = useState(false);
+  const [excelResult, setExcelResult] = useState<ExcelImportResult | null>(null);
 
   // Product Form State
   const [formCode, setFormCode] = useState('');
@@ -252,6 +382,18 @@ export const InventoryPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setExcelModalOpen(true);
+              setExcelParseError(null);
+              setExcelResult(null);
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Importar Excel
+          </button>
           <button
             type="button"
             disabled={products.length === 0}
@@ -1089,6 +1231,199 @@ export const InventoryPage: React.FC = () => {
           setDeletingProduct(null);
         }}
       />
+
+      {/* Modal Importar desde Excel */}
+      <Modal
+        open={excelModalOpen}
+        onClose={() => {
+          if (!excelImporting) setExcelModalOpen(false);
+        }}
+        title="Importar Productos desde Excel"
+        subtitle="Columnas soportadas: producto, codigo, stock, categoria, precio compra, precio venta (y opcionales: precio mayorista, marca, imagen)"
+        maxWidth="max-w-3xl"
+      >
+        <div className="space-y-4">
+          <label className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 hover:border-indigo-400 transition-colors cursor-pointer">
+            <Upload className="w-6 h-6 text-indigo-500" />
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+              {excelFileName ? `Archivo cargado: ${excelFileName}` : 'Seleccionar archivo .xlsx, .xls o .csv'}
+            </span>
+            <span className="text-[11px] text-slate-400">
+              Si una categoría no existe en el ERP, se creará automáticamente
+            </span>
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setExcelFileName(file.name);
+                setExcelParseError(null);
+                setExcelResult(null);
+                try {
+                  const buf = await file.arrayBuffer();
+                  const rows = parseExcelProductRows(buf);
+                  if (rows.length === 0) {
+                    setExcelRows([]);
+                    setExcelParseError('No se encontraron filas de productos válidas en el archivo.');
+                  } else {
+                    setExcelRows(rows);
+                  }
+                } catch (err) {
+                  setExcelRows([]);
+                  setExcelParseError(
+                    err instanceof Error ? err.message : 'No se pudo leer el archivo Excel.'
+                  );
+                }
+              }}
+            />
+          </label>
+
+          {excelParseError && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-300">
+              {excelParseError}
+            </div>
+          )}
+
+          {excelResult && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              Importación completada: {excelResult.created} producto(s) creado(s), {excelResult.updated} actualizado(s), {excelResult.skipped} omitido(s), {excelResult.createdCategories} categoría(s) nueva(s).
+            </div>
+          )}
+
+          {excelRows.length > 0 && (() => {
+            const existingCodesSet = new Set(products.map((p) => p.code.trim().toLowerCase()));
+            const existingCatNames = new Set(categories.map((c) => c.name.trim().toUpperCase()));
+            const newCats = Array.from(
+              new Set(
+                excelRows
+                  .map((r) => (r.categoryName ?? '').trim().toUpperCase())
+                  .filter((c) => c && !existingCatNames.has(c))
+              )
+            );
+            const existingCount = excelRows.filter((r) =>
+              existingCodesSet.has(r.code.trim().toLowerCase())
+            ).length;
+            const newCount = excelRows.length - existingCount;
+
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-semibold text-slate-700 dark:text-slate-200">
+                      {excelRows.length} filas leídas
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 font-semibold text-emerald-700 dark:text-emerald-300">
+                      {newCount} nuevos
+                    </span>
+                    {existingCount > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 font-semibold text-amber-700 dark:text-amber-300">
+                        {existingCount} código(s) ya existente(s)
+                      </span>
+                    )}
+                    {newCats.length > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 font-semibold text-indigo-700 dark:text-indigo-300">
+                        {newCats.length} categoría(s) nueva(s): {newCats.join(', ')}
+                      </span>
+                    )}
+                  </div>
+
+                  {existingCount > 0 && (
+                    <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={excelUpdateExisting}
+                        onChange={(e) => setExcelUpdateExisting(e.target.checked)}
+                        className="rounded border-slate-300"
+                      />
+                      Actualizar productos existentes por código
+                    </label>
+                  )}
+                </div>
+
+                <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-left text-[11px]">
+                    <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 uppercase sticky top-0">
+                      <tr>
+                        <th className="py-2 px-3">Código</th>
+                        <th className="py-2 px-3">Producto</th>
+                        <th className="py-2 px-3">Categoría</th>
+                        <th className="py-2 px-3 text-right">Stock</th>
+                        <th className="py-2 px-3 text-right">P. Compra</th>
+                        <th className="py-2 px-3 text-right">P. Venta</th>
+                        <th className="py-2 px-3">Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {excelRows.map((r, i) => {
+                        const isExisting = existingCodesSet.has(r.code.trim().toLowerCase());
+                        return (
+                          <tr key={`${r.code}-${i}`} className="text-slate-700 dark:text-slate-300">
+                            <td className="py-1.5 px-3 font-mono font-semibold">{r.code}</td>
+                            <td className="py-1.5 px-3 font-medium text-slate-900 dark:text-white">
+                              {r.name}
+                            </td>
+                            <td className="py-1.5 px-3">{r.categoryName || '-'}</td>
+                            <td className="py-1.5 px-3 text-right tabular-nums">{r.stock}</td>
+                            <td className="py-1.5 px-3 text-right tabular-nums">
+                              {formatARS(r.costPrice)}
+                            </td>
+                            <td className="py-1.5 px-3 text-right tabular-nums font-semibold">
+                              {formatARS(r.retailPrice)}
+                            </td>
+                            <td className="py-1.5 px-3">
+                              {isExisting ? (
+                                <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                                  {excelUpdateExisting ? 'Actualizar' : 'Omitir'}
+                                </span>
+                              ) : (
+                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                  Nuevo
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            );
+          })()}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={excelImporting}
+              onClick={() => setExcelModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+            >
+              Cerrar
+            </button>
+            <button
+              type="button"
+              disabled={excelRows.length === 0 || excelImporting}
+              onClick={async () => {
+                if (excelRows.length === 0 || excelImporting) return;
+                setExcelImporting(true);
+                try {
+                  const res = await importProductsFromExcel(excelRows, {
+                    updateExisting: excelUpdateExisting,
+                  });
+                  setExcelResult(res);
+                } finally {
+                  setExcelImporting(false);
+                }
+              }}
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-300 dark:disabled:bg-slate-800 text-white cursor-pointer disabled:cursor-not-allowed"
+            >
+              {excelImporting ? 'Importando...' : `Importar (${excelRows.length})`}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

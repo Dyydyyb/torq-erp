@@ -56,6 +56,27 @@ const EMPTY_STATE: ErpState = {
   darkMode: false,
 };
 
+export interface ExcelProductRow {
+  code: string;
+  name: string;
+  brand?: string;
+  categoryName?: string;
+  costPrice: number;
+  retailPrice: number;
+  wholesalePrice?: number;
+  stock: number;
+  minStock?: number;
+  imageUrl?: string;
+  description?: string;
+}
+
+export interface ExcelImportResult {
+  created: number;
+  updated: number;
+  skipped: number;
+  createdCategories: number;
+}
+
 interface CompleteSaleInput {
   items: { product: Product; quantity: number }[];
   priceTier: PriceTier;
@@ -82,6 +103,10 @@ interface ErpContextValue extends ErpState {
   deleteOrder: (orderId: string) => void;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
   addProduct: (product: Omit<Product, 'id'>) => void;
+  importProductsFromExcel: (
+    rows: ExcelProductRow[],
+    options?: { updateExisting?: boolean }
+  ) => Promise<ExcelImportResult>;
   updateProduct: (id: string, updates: Partial<Product>) => void;
   deleteProduct: (id: string) => void;
   restockProduct: (id: string, delta: number, reference?: string) => void;
@@ -717,6 +742,238 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const importProductsFromExcel = async (
+    rows: ExcelProductRow[],
+    options: { updateExisting?: boolean } = {}
+  ): Promise<ExcelImportResult> => {
+    const updateExisting = Boolean(options.updateExisting);
+    const nowIso = new Date().toISOString();
+    const baseTs = Date.now();
+
+    const existingCats = [...stateRef.current.categories];
+    const catByName = new Map<string, Category>();
+    for (const c of existingCats) {
+      catByName.set(c.name.trim().toUpperCase(), c);
+    }
+
+    const createdCategories: Category[] = [];
+    let catIdx = 0;
+    for (const r of rows) {
+      const catName = (r.categoryName ?? '').trim().toUpperCase();
+      if (!catName || catByName.has(catName)) continue;
+      const newCat: Category = {
+        id: `cat-${baseTs}-${catIdx++}`,
+        name: catName,
+        slug: slugify(catName),
+        icon: '📦',
+        favorite: false,
+      };
+      catByName.set(catName, newCat);
+      createdCategories.push(newCat);
+    }
+
+    const existingByCode = new Map<string, Product>();
+    for (const p of stateRef.current.products) {
+      existingByCode.set(p.code.trim().toLowerCase(), p);
+    }
+
+    const createdProducts: Product[] = [];
+    const updatedProductsMap = new Map<string, Product>();
+    const newMovements: StockMovement[] = [];
+    let skipped = 0;
+    let prodIdx = 0;
+
+    for (const r of rows) {
+      const code = r.code.trim();
+      const name = r.name.trim();
+      if (!code || !name) {
+        skipped++;
+        continue;
+      }
+
+      const catName = (r.categoryName ?? '').trim().toUpperCase();
+      const categoryId = catName ? (catByName.get(catName)?.id ?? '') : '';
+      const codeKey = code.toLowerCase();
+      const existing = existingByCode.get(codeKey);
+      const imageUrl = r.imageUrl?.trim() || undefined;
+      const stock = Math.max(0, Math.round(Number(r.stock) || 0));
+      const costPrice = Math.max(0, Number(r.costPrice) || 0);
+      const retailPrice = Math.max(0, Number(r.retailPrice) || 0);
+      const wholesalePrice = Math.max(0, Number(r.wholesalePrice) || 0);
+
+      if (existing) {
+        if (!updateExisting) {
+          skipped++;
+          continue;
+        }
+        const mergedImages = imageUrl
+          ? [imageUrl, ...(existing.images ?? []).filter((u) => u !== imageUrl)]
+          : existing.images;
+        const updated: Product = {
+          ...existing,
+          name,
+          brand: r.brand?.trim() || existing.brand,
+          categoryId: categoryId || existing.categoryId,
+          costPrice,
+          retailPrice,
+          wholesalePrice: wholesalePrice > 0 ? wholesalePrice : existing.wholesalePrice,
+          stock,
+          imageUrl: imageUrl ?? existing.imageUrl,
+          images: mergedImages,
+          description: r.description?.trim() || existing.description,
+        };
+        updatedProductsMap.set(existing.id, updated);
+        existingByCode.set(codeKey, updated);
+
+        if (stock !== existing.stock) {
+          newMovements.push({
+            id: `mov-${baseTs}-${prodIdx++}`,
+            date: nowIso,
+            productId: existing.id,
+            productCode: updated.code,
+            productName: updated.name,
+            type: 'AJUSTE',
+            quantity: stock - existing.stock,
+            resultingStock: stock,
+            reference: 'Actualización por importación Excel',
+          });
+        }
+        continue;
+      }
+
+      const newId = `prod-${baseTs}-${prodIdx++}`;
+      const newProduct: Product = {
+        id: newId,
+        code,
+        name,
+        brand: r.brand?.trim() || 'S/M',
+        categoryId,
+        costPrice,
+        retailPrice,
+        wholesalePrice,
+        stock,
+        minStock: r.minStock ?? 5,
+        imageUrl,
+        images: imageUrl ? [imageUrl] : [],
+        description: r.description?.trim() || undefined,
+        createdAt: nowIso,
+      };
+      createdProducts.push(newProduct);
+      existingByCode.set(codeKey, newProduct);
+
+      if (stock > 0) {
+        newMovements.push({
+          id: `mov-${baseTs}-${prodIdx++}`,
+          date: nowIso,
+          productId: newId,
+          productCode: code,
+          productName: name,
+          type: 'ENTRADA',
+          quantity: stock,
+          resultingStock: stock,
+          reference: 'Importación masiva desde Excel',
+        });
+      }
+    }
+
+    setState((prev) => ({
+      ...prev,
+      categories: [...prev.categories, ...createdCategories],
+      products: [
+        ...createdProducts,
+        ...prev.products.map((p) => updatedProductsMap.get(p.id) ?? p),
+      ],
+      stockHistory: sortByDateDesc([...newMovements, ...prev.stockHistory]),
+    }));
+
+    if (supabase) {
+      try {
+        if (createdCategories.length > 0) {
+          const { error: catErr } = await supabase.from('categories').insert(
+            createdCategories.map((c) => ({
+              id: c.id,
+              name: c.name,
+              slug: c.slug,
+              icon: c.icon,
+              favorite: c.favorite,
+            }))
+          );
+          if (catErr) throw new Error(`Error al crear categorías: ${catErr.message}`);
+        }
+
+        if (createdProducts.length > 0) {
+          const { error: prodErr } = await supabase.from('products').insert(
+            createdProducts.map((p) => ({
+              id: p.id,
+              code: p.code,
+              name: p.name,
+              brand: p.brand,
+              category_id: p.categoryId || null,
+              cost_price: p.costPrice,
+              retail_price: p.retailPrice,
+              wholesale_price: p.wholesalePrice,
+              stock: p.stock,
+              min_stock: p.minStock,
+              image_url: p.imageUrl ?? null,
+              images: p.images ?? [],
+              description: p.description ?? null,
+            }))
+          );
+          if (prodErr) throw new Error(`Error al guardar productos: ${prodErr.message}`);
+        }
+
+        for (const up of updatedProductsMap.values()) {
+          const { error: updErr } = await supabase
+            .from('products')
+            .update({
+              name: up.name,
+              brand: up.brand,
+              category_id: up.categoryId || null,
+              cost_price: up.costPrice,
+              retail_price: up.retailPrice,
+              wholesale_price: up.wholesalePrice,
+              stock: up.stock,
+              image_url: up.imageUrl ?? null,
+              images: up.images ?? [],
+              description: up.description ?? null,
+            })
+            .eq('id', up.id);
+          if (updErr) throw new Error(`Error al actualizar ${up.code}: ${updErr.message}`);
+        }
+
+        if (newMovements.length > 0) {
+          const { error: movErr } = await supabase.from('stock_movements').insert(
+            newMovements.map((m) => ({
+              id: m.id,
+              date: m.date,
+              product_id: m.productId,
+              product_code: m.productCode,
+              product_name: m.productName,
+              type: m.type,
+              quantity: m.quantity,
+              resulting_stock: m.resultingStock,
+              reference: m.reference,
+            }))
+          );
+          if (movErr) throw new Error(`Error al guardar historial de stock: ${movErr.message}`);
+        }
+
+        setSyncError(null);
+      } catch (err) {
+        setSyncError(
+          err instanceof Error ? err.message : 'Error al sincronizar importación con Supabase'
+        );
+      }
+    }
+
+    return {
+      created: createdProducts.length,
+      updated: updatedProductsMap.size,
+      skipped,
+      createdCategories: createdCategories.length,
+    };
+  };
+
   const updateProduct = (id: string, updates: Partial<Product>) => {
     const nowIso = new Date().toISOString();
     let adjustMov: StockMovement | null = null;
@@ -1017,6 +1274,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteOrder,
         updateOrderStatus,
         addProduct,
+        importProductsFromExcel,
         updateProduct,
         deleteProduct,
         restockProduct,
