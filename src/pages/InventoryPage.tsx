@@ -1238,11 +1238,32 @@ export const InventoryPage: React.FC = () => {
         onClose={() => {
           if (!excelImporting) setExcelModalOpen(false);
         }}
-        title="Importar Productos desde Excel"
-        subtitle="Columnas soportadas: producto, codigo, stock, categoria, precio compra, precio venta (y opcionales: precio mayorista, marca, imagen)"
-        maxWidth="max-w-3xl"
+        titleId="excel-import-title"
+        maxWidthClass="max-w-3xl"
       >
         <div className="space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2
+                id="excel-import-title"
+                className="text-lg font-bold text-slate-900 dark:text-white"
+              >
+                Importar Productos desde Excel
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Columnas soportadas: producto, codigo, stock, categoria, precio compra, precio venta (y opcionales: precio mayorista, marca, imagen)
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Cerrar"
+              disabled={excelImporting}
+              onClick={() => setExcelModalOpen(false)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
           <label className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 hover:border-indigo-400 transition-colors cursor-pointer">
             <Upload className="w-6 h-6 text-indigo-500" />
             <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
