@@ -15,6 +15,37 @@ import type {
 import { generateOrderId, slugify } from '../utils/format';
 
 const STORAGE_KEY = 'torq_erp_clean_v1';
+const PENDING_SALES_KEY = 'torq_erp_pending_sales_v1';
+
+interface PendingSaleRecord {
+  order: Order;
+  stockUpdates: { id: string; stock: number }[];
+  movements: StockMovement[];
+  transaction: FinanceTransaction;
+}
+
+function loadPendingSales(): PendingSaleRecord[] {
+  try {
+    const raw = localStorage.getItem(PENDING_SALES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PendingSaleRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePendingSales(records: PendingSaleRecord[]): void {
+  try {
+    if (records.length === 0) {
+      localStorage.removeItem(PENDING_SALES_KEY);
+    } else {
+      localStorage.setItem(PENDING_SALES_KEY, JSON.stringify(records));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 const EMPTY_STATE: ErpState = {
   categories: [],
@@ -39,8 +70,10 @@ interface ErpContextValue extends ErpState {
   dbMode: 'supabase' | 'local';
   isLoading: boolean;
   syncError: string | null;
+  pendingSalesCount: number;
+  retryPendingSales: () => Promise<void>;
   toggleDarkMode: () => void;
-  completeSale: (input: CompleteSaleInput) => Order;
+  completeSale: (input: CompleteSaleInput) => Promise<Order>;
   deleteOrder: (orderId: string) => void;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
   addProduct: (product: Omit<Product, 'id'>) => void;
@@ -86,10 +119,134 @@ function loadLocalState(): ErpState {
 
 export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<ErpState>(loadLocalState);
+  const stateRef = React.useRef<ErpState>(state);
+  stateRef.current = state;
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [pendingSalesCount, setPendingSalesCount] = useState<number>(() => loadPendingSales().length);
 
   const dbMode: 'supabase' | 'local' = isSupabaseConfigured ? 'supabase' : 'local';
+
+  const syncOnePendingSale = async (record: PendingSaleRecord): Promise<void> => {
+    if (!supabase) return;
+    const { order, stockUpdates, movements, transaction } = record;
+
+    const { error: ordErr } = await supabase.from('orders').upsert(
+      {
+        id: order.id,
+        date: order.date,
+        customer_name: order.customerName,
+        customer_phone: order.customerPhone,
+        origin: order.origin,
+        price_tier: order.priceTier,
+        payment_method: order.paymentMethod,
+        discount_type: order.discountType,
+        discount_value: order.discountValue,
+        subtotal: order.subtotal,
+        total: order.total,
+        total_cost: order.totalCost,
+        status: order.status,
+      },
+      { onConflict: 'id' }
+    );
+    if (ordErr) throw new Error(`Error al guardar pedido ${order.id}: ${ordErr.message}`);
+
+    const { data: existingItems, error: checkItemsErr } = await supabase
+      .from('order_items')
+      .select('id')
+      .eq('order_id', order.id)
+      .limit(1);
+    if (checkItemsErr) {
+      throw new Error(`Error al verificar ítems de ${order.id}: ${checkItemsErr.message}`);
+    }
+
+    if (!existingItems || existingItems.length === 0) {
+      const { error: itemsErr } = await supabase.from('order_items').insert(
+        order.items.map((i) => ({
+          order_id: order.id,
+          product_id: i.productId,
+          product_code: i.productCode,
+          product_name: i.productName,
+          brand: i.brand,
+          quantity: i.quantity,
+          unit_price: i.unitPrice,
+          cost_price: i.costPrice,
+          subtotal: i.subtotal,
+        }))
+      );
+      if (itemsErr) throw new Error(`Error al guardar ítems de ${order.id}: ${itemsErr.message}`);
+    }
+
+    for (const u of stockUpdates) {
+      const { error: stockErr } = await supabase
+        .from('products')
+        .update({ stock: u.stock })
+        .eq('id', u.id);
+      if (stockErr) throw new Error(`Error al actualizar stock: ${stockErr.message}`);
+    }
+
+    if (movements.length > 0) {
+      const { error: movErr } = await supabase.from('stock_movements').upsert(
+        movements.map((m) => ({
+          id: m.id,
+          date: m.date,
+          product_id: m.productId,
+          product_code: m.productCode,
+          product_name: m.productName,
+          type: m.type,
+          quantity: m.quantity,
+          resulting_stock: m.resultingStock,
+          reference: m.reference,
+        })),
+        { onConflict: 'id' }
+      );
+      if (movErr) throw new Error(`Error al guardar historial de stock: ${movErr.message}`);
+    }
+
+    const { error: txErr } = await supabase.from('finance_transactions').upsert(
+      {
+        id: transaction.id,
+        date: transaction.date,
+        type: transaction.type,
+        description: transaction.description,
+        category: transaction.category,
+        amount: transaction.amount,
+        notes: transaction.notes,
+        order_id: transaction.orderId ?? null,
+      },
+      { onConflict: 'id' }
+    );
+    if (txErr) throw new Error(`Error al guardar movimiento financiero: ${txErr.message}`);
+  };
+
+  const retryPendingSales = async () => {
+    if (!supabase) return;
+    const queue = loadPendingSales();
+    if (queue.length === 0) {
+      setPendingSalesCount(0);
+      return;
+    }
+
+    const remaining: PendingSaleRecord[] = [];
+    let lastErr: string | null = null;
+
+    for (const rec of queue) {
+      try {
+        await syncOnePendingSale(rec);
+      } catch (err) {
+        remaining.push(rec);
+        lastErr = err instanceof Error ? err.message : 'Error al sincronizar venta pendiente';
+      }
+    }
+
+    savePendingSales(remaining);
+    setPendingSalesCount(remaining.length);
+    if (lastErr) {
+      setSyncError(lastErr);
+    } else {
+      setSyncError(null);
+    }
+  };
 
   // Load initial data from Supabase when configured
   useEffect(() => {
@@ -209,14 +366,42 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           orderId: r.order_id ?? undefined,
         }));
 
+        const pending = loadPendingSales();
+        const remoteOrderIds = new Set(orders.map((o) => o.id));
+        const remoteTxIds = new Set(transactions.map((t) => t.id));
+        const remoteMovIds = new Set(stockHistory.map((m) => m.id));
+
+        const unsyncedPending = pending.filter((p) => !remoteOrderIds.has(p.order.id));
+        if (unsyncedPending.length !== pending.length) {
+          savePendingSales(unsyncedPending);
+        }
+        setPendingSalesCount(unsyncedPending.length);
+
+        const mergedOrders = [
+          ...unsyncedPending.map((p) => p.order),
+          ...orders,
+        ];
+        const mergedStockHistory = [
+          ...unsyncedPending.flatMap((p) => p.movements).filter((m) => !remoteMovIds.has(m.id)),
+          ...stockHistory,
+        ];
+        const mergedTransactions = [
+          ...unsyncedPending.map((p) => p.transaction).filter((t) => !remoteTxIds.has(t.id)),
+          ...transactions,
+        ];
+
         setState((prev) => ({
           ...prev,
           categories,
           products,
-          orders,
-          stockHistory,
-          transactions,
+          orders: mergedOrders,
+          stockHistory: mergedStockHistory,
+          transactions: mergedTransactions,
         }));
+
+        if (unsyncedPending.length > 0) {
+          void retryPendingSales();
+        }
       } catch (err) {
         if (!cancelled) {
           setSyncError(err instanceof Error ? err.message : 'Error al conectar con Supabase');
@@ -227,8 +412,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     void fetchAll();
+    const handleOnline = () => {
+      void retryPendingSales();
+    };
+    window.addEventListener('online', handleOnline);
     return () => {
       cancelled = true;
+      window.removeEventListener('online', handleOnline);
     };
   }, []);
 
@@ -253,7 +443,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setState((prev) => ({ ...prev, darkMode: !prev.darkMode }));
   };
 
-  const completeSale = (input: CompleteSaleInput): Order => {
+  const completeSale = async (input: CompleteSaleInput): Promise<Order> => {
     const nowIso = new Date().toISOString();
     const orderId = generateOrderId();
 
@@ -300,7 +490,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       items: orderItems,
     };
 
-    const newMovements: StockMovement[] = [];
     const txId = `tx-${Date.now()}`;
     const newTx: FinanceTransaction = {
       id: txId,
@@ -313,96 +502,72 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       orderId,
     };
 
+    const soldQtyByProduct = new Map<string, number>();
+    for (const item of input.items) {
+      soldQtyByProduct.set(
+        item.product.id,
+        (soldQtyByProduct.get(item.product.id) ?? 0) + item.quantity
+      );
+    }
+
     const stockUpdates: { id: string; stock: number }[] = [];
+    const newMovements: StockMovement[] = [];
+    const ts = Date.now();
 
-    setState((prev) => {
-      const updatedProducts = prev.products.map((p) => {
-        const soldItem = input.items.find((i) => i.product.id === p.id);
-        if (!soldItem) return p;
-        const nextStock = Math.max(0, p.stock - soldItem.quantity);
-        stockUpdates.push({ id: p.id, stock: nextStock });
-        newMovements.push({
-          id: `mov-${Date.now()}-${p.id}`,
-          date: nowIso,
-          productId: p.id,
-          productCode: p.code,
-          productName: p.name,
-          type: 'SALIDA',
-          quantity: -soldItem.quantity,
-          resultingStock: nextStock,
-          reference: `Venta POS ${orderId} - ${customerName}`,
-        });
-        return { ...p, stock: nextStock };
+    for (const p of stateRef.current.products) {
+      const qty = soldQtyByProduct.get(p.id);
+      if (!qty) continue;
+      const nextStock = Math.max(0, p.stock - qty);
+      stockUpdates.push({ id: p.id, stock: nextStock });
+      newMovements.push({
+        id: `mov-${ts}-${p.id}`,
+        date: nowIso,
+        productId: p.id,
+        productCode: p.code,
+        productName: p.name,
+        type: 'SALIDA',
+        quantity: -qty,
+        resultingStock: nextStock,
+        reference: `Venta POS ${orderId} - ${customerName}`,
       });
+    }
 
-      return {
-        ...prev,
-        products: updatedProducts,
-        orders: [newOrder, ...prev.orders],
-        stockHistory: [...newMovements, ...prev.stockHistory],
-        transactions: [newTx, ...prev.transactions],
-      };
-    });
+    const stockById = new Map(stockUpdates.map((u) => [u.id, u.stock]));
+    setState((prev) => ({
+      ...prev,
+      products: prev.products.map((p) => {
+        const nextStock = stockById.get(p.id);
+        return nextStock !== undefined ? { ...p, stock: nextStock } : p;
+      }),
+      orders: [newOrder, ...prev.orders],
+      stockHistory: [...newMovements, ...prev.stockHistory],
+      transactions: [newTx, ...prev.transactions],
+    }));
 
     if (supabase) {
-      void (async () => {
-        await supabase.from('orders').insert({
-          id: newOrder.id,
-          date: newOrder.date,
-          customer_name: newOrder.customerName,
-          customer_phone: newOrder.customerPhone,
-          origin: newOrder.origin,
-          price_tier: newOrder.priceTier,
-          payment_method: newOrder.paymentMethod,
-          discount_type: newOrder.discountType,
-          discount_value: newOrder.discountValue,
-          subtotal: newOrder.subtotal,
-          total: newOrder.total,
-          total_cost: newOrder.totalCost,
-          status: newOrder.status,
-        });
-        await supabase.from('order_items').insert(
-          orderItems.map((i) => ({
-            order_id: newOrder.id,
-            product_id: i.productId,
-            product_code: i.productCode,
-            product_name: i.productName,
-            brand: i.brand,
-            quantity: i.quantity,
-            unit_price: i.unitPrice,
-            cost_price: i.costPrice,
-            subtotal: i.subtotal,
-          }))
+      const pendingRecord: PendingSaleRecord = {
+        order: newOrder,
+        stockUpdates,
+        movements: newMovements,
+        transaction: newTx,
+      };
+      const updatedQueue = [pendingRecord, ...loadPendingSales()];
+      savePendingSales(updatedQueue);
+      setPendingSalesCount(updatedQueue.length);
+
+      try {
+        await syncOnePendingSale(pendingRecord);
+        const remaining = loadPendingSales().filter((r) => r.order.id !== newOrder.id);
+        savePendingSales(remaining);
+        setPendingSalesCount(remaining.length);
+        setSyncError(null);
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'No se pudo sincronizar la venta con Supabase';
+        setSyncError(
+          `Venta ${newOrder.id} guardada localmente, pero falló el envío a Supabase: ${msg}`
         );
-        for (const u of stockUpdates) {
-          await supabase.from('products').update({ stock: u.stock }).eq('id', u.id);
-        }
-        if (newMovements.length > 0) {
-          await supabase.from('stock_movements').insert(
-            newMovements.map((m) => ({
-              id: m.id,
-              date: m.date,
-              product_id: m.productId,
-              product_code: m.productCode,
-              product_name: m.productName,
-              type: m.type,
-              quantity: m.quantity,
-              resulting_stock: m.resultingStock,
-              reference: m.reference,
-            }))
-          );
-        }
-        await supabase.from('finance_transactions').insert({
-          id: newTx.id,
-          date: newTx.date,
-          type: newTx.type,
-          description: newTx.description,
-          category: newTx.category,
-          amount: newTx.amount,
-          notes: newTx.notes,
-          order_id: newTx.orderId,
-        });
-      })();
+      }
     }
 
     return newOrder;
@@ -838,6 +1003,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dbMode,
         isLoading,
         syncError,
+        pendingSalesCount,
+        retryPendingSales,
         toggleDarkMode,
         completeSale,
         deleteOrder,

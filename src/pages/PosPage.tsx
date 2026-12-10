@@ -41,6 +41,7 @@ export const PosPage: React.FC = () => {
   const [discountType, setDiscountType] = useState<'fixed' | 'percent'>('fixed');
   const [discountInput, setDiscountInput] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+  const [isSavingSale, setIsSavingSale] = useState(false);
 
   const categoryMap = useMemo(() => {
     const m = new Map<string, { name: string; icon: string }>();
@@ -132,23 +133,28 @@ export const PosPage: React.FC = () => {
 
   const totalItemsCount = cart.reduce((s, i) => s + i.quantity, 0);
 
-  const handleConfirmSale = () => {
-    if (cart.length === 0) return;
-    const order = completeSale({
-      items: cart,
-      priceTier,
-      customerName,
-      customerPhone,
-      paymentMethod,
-      discountType,
-      discountValue: effectiveDiscount,
-    });
-    setCart([]);
-    setCustomerName('');
-    setCustomerPhone('');
-    setDiscountInput('');
-    setCashTendered('');
-    setConfirmedOrder(order);
+  const handleConfirmSale = async () => {
+    if (cart.length === 0 || isSavingSale) return;
+    setIsSavingSale(true);
+    try {
+      const order = await completeSale({
+        items: cart,
+        priceTier,
+        customerName,
+        customerPhone,
+        paymentMethod,
+        discountType,
+        discountValue: effectiveDiscount,
+      });
+      setCart([]);
+      setCustomerName('');
+      setCustomerPhone('');
+      setDiscountInput('');
+      setCashTendered('');
+      setConfirmedOrder(order);
+    } finally {
+      setIsSavingSale(false);
+    }
   };
 
   const todayLocal = toInputDate(new Date());
@@ -564,12 +570,12 @@ export const PosPage: React.FC = () => {
 
             <button
               type="button"
-              disabled={cart.length === 0}
-              onClick={handleConfirmSale}
+              disabled={cart.length === 0 || isSavingSale}
+              onClick={() => void handleConfirmSale()}
               className="w-full mt-2 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-600 dark:disabled:text-slate-400 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-600/20 disabled:shadow-none cursor-pointer disabled:cursor-not-allowed"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Confirmar y Cobrar
+              {isSavingSale ? 'Guardando venta...' : 'Confirmar y Cobrar'}
             </button>
           </div>
         </div>
