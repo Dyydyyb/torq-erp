@@ -21,6 +21,36 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes torqFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes torqScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-torq-fade-up {
+  animation: torqFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-torq-scale-in {
+  animation: torqScaleIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

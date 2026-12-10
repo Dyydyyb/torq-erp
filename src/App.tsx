@@ -26,6 +26,9 @@ const ReportsPage = lazy(() =>
 const CategoriesPage = lazy(() =>
   import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
 );
+const CatalogWebsitePage = lazy(() =>
+  import('./pages/CatalogWebsitePage').then((m) => ({ default: m.CatalogWebsitePage }))
+);
 
 const AUTH_STORAGE_KEY = 'torq_erp_auth_v1';
 
@@ -65,6 +68,9 @@ const MainShell: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
 };
 
 export function App() {
+  const isAdminRoute =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
+
   const [authenticated, setAuthenticated] = useState<boolean>(() => {
     try {
       return localStorage.getItem(AUTH_STORAGE_KEY) === 'true';
@@ -93,7 +99,21 @@ export function App() {
 
   return (
     <ErpProvider>
-      {authenticated ? <MainShell onLogout={handleLogout} /> : <LoginPage onSuccess={handleLogin} />}
+      {!isAdminRoute ? (
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-white flex items-center justify-center text-xs font-semibold text-slate-500">
+              Cargando catálogo...
+            </div>
+          }
+        >
+          <CatalogWebsitePage />
+        </Suspense>
+      ) : authenticated ? (
+        <MainShell onLogout={handleLogout} />
+      ) : (
+        <LoginPage onSuccess={handleLogin} />
+      )}
     </ErpProvider>
   );
 }

@@ -26,8 +26,11 @@ create table if not exists public.products (
   stock integer not null default 0,
   min_stock integer not null default 5,
   image_url text,
+  description text,
   created_at timestamptz not null default now()
 );
+
+alter table public.products add column if not exists description text;
 
 create index if not exists idx_products_category on public.products(category_id);
 create index if not exists idx_products_code on public.products(code);

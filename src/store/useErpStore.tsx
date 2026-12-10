@@ -155,6 +155,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           stock: Number(r.stock),
           minStock: Number(r.min_stock),
           imageUrl: r.image_url ?? undefined,
+          description: r.description ?? undefined,
         }));
 
         const orders: Order[] = (ordRes.data ?? []).map((r) => ({
@@ -495,7 +496,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (supabase) {
       void (async () => {
-        await supabase.from('products').insert({
+        const baseInsert = {
           id: newProduct.id,
           code: newProduct.code,
           name: newProduct.name,
@@ -507,7 +508,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           stock: newProduct.stock,
           min_stock: newProduct.minStock,
           image_url: newProduct.imageUrl ?? null,
+        };
+        const { error: insErr } = await supabase.from('products').insert({
+          ...baseInsert,
+          description: newProduct.description ?? null,
         });
+        if (insErr && insErr.message?.includes('description')) {
+          await supabase.from('products').insert(baseInsert);
+        }
         if (initialMov) {
           await supabase.from('stock_movements').insert({
             id: initialMov.id,
@@ -566,8 +574,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (updates.wholesalePrice !== undefined) dbUpdates.wholesale_price = updates.wholesalePrice;
         if (updates.stock !== undefined) dbUpdates.stock = updates.stock;
         if (updates.minStock !== undefined) dbUpdates.min_stock = updates.minStock;
+        if (updates.imageUrl !== undefined) dbUpdates.image_url = updates.imageUrl || null;
+        if (updates.description !== undefined) dbUpdates.description = updates.description || null;
         if (Object.keys(dbUpdates).length > 0) {
-          await supabase.from('products').update(dbUpdates).eq('id', id);
+          const { error: updErr } = await supabase.from('products').update(dbUpdates).eq('id', id);
+          if (updErr && updErr.message?.includes('description')) {
+            const { description: _omit, ...restUpdates } = dbUpdates;
+            if (Object.keys(restUpdates).length > 0) {
+              await supabase.from('products').update(restUpdates).eq('id', id);
+            }
+          }
         }
         if (adjustMov) {
           const m = adjustMov as StockMovement;

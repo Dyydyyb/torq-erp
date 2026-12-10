@@ -14,6 +14,7 @@ import { Modal } from '../components/Modal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import type { Product } from '../types/erp';
 import { formatARS } from '../utils/format';
+import { normalizeImageUrl } from '../utils/media';
 
 type PriceView = 'both' | 'retail' | 'wholesale';
 
@@ -51,6 +52,8 @@ export const InventoryPage: React.FC = () => {
   const [formWholesale, setFormWholesale] = useState('');
   const [formStock, setFormStock] = useState('0');
   const [formMinStock, setFormMinStock] = useState('5');
+  const [formImageUrl, setFormImageUrl] = useState('');
+  const [formDescription, setFormDescription] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   // Restock Form
@@ -118,6 +121,8 @@ export const InventoryPage: React.FC = () => {
     setFormWholesale('');
     setFormStock('0');
     setFormMinStock('5');
+    setFormImageUrl('');
+    setFormDescription('');
     setCreatingProduct(true);
   };
 
@@ -132,6 +137,8 @@ export const InventoryPage: React.FC = () => {
     setFormWholesale(String(p.wholesalePrice));
     setFormStock(String(p.stock));
     setFormMinStock(String(p.minStock));
+    setFormImageUrl(p.imageUrl ?? '');
+    setFormDescription(p.description ?? '');
     setEditingProduct(p);
   };
 
@@ -156,6 +163,8 @@ export const InventoryPage: React.FC = () => {
       wholesalePrice: Math.max(0, Number(formWholesale) || 0),
       stock: Math.max(0, Number(formStock) || 0),
       minStock: Math.max(0, Number(formMinStock) || 0),
+      imageUrl: normalizeImageUrl(formImageUrl),
+      description: formDescription.trim() || undefined,
     };
     if (!payload.name) return;
 
@@ -629,6 +638,41 @@ export const InventoryPage: React.FC = () => {
                   className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums"
                 />
               </div>
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="prod-image" className="font-semibold text-slate-600 dark:text-slate-300">
+                URL de Imagen (Google Drive o link directo)
+              </label>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  id="prod-image"
+                  type="url"
+                  value={formImageUrl}
+                  onChange={(e) => setFormImageUrl(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/... o https://..."
+                  className="flex-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+                {normalizeImageUrl(formImageUrl) && (
+                  <img
+                    src={normalizeImageUrl(formImageUrl)}
+                    alt="Vista previa"
+                    className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
+                )}
+              </div>
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="prod-desc" className="font-semibold text-slate-600 dark:text-slate-300">
+                Descripción (visible en el catálogo web)
+              </label>
+              <textarea
+                id="prod-desc"
+                rows={3}
+                value={formDescription}
+                onChange={(e) => setFormDescription(e.target.value)}
+                placeholder="Características, medidas, compatibilidad o detalles del producto..."
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+              />
             </div>
           </div>
 
