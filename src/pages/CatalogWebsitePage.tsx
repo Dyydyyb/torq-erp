@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   ChevronLeft,
@@ -14,6 +14,7 @@ import { useErp } from '../store/useErpStore';
 import type { Product } from '../types/erp';
 import { formatARS } from '../utils/format';
 import { normalizeImageUrl } from '../utils/media';
+import { CategoryVectorIcon } from '../utils/categoryIcons';
 
 const HERO_SLIDES = [
   {
@@ -75,6 +76,12 @@ export const CatalogWebsitePage: React.FC = () => {
   const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>('newest');
   const [visibleCount, setVisibleCount] = useState(24);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [activeModalImgIdx, setActiveModalImgIdx] = useState(0);
+  const catSliderRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setActiveModalImgIdx(0);
+  }, [selectedProduct]);
 
   // Reset pagination when filters change
   useEffect(() => {
@@ -256,6 +263,95 @@ export const CatalogWebsitePage: React.FC = () => {
         </div>
       </section>
 
+      {/* SLIDER DE CATEGORÍAS CON LOGOS VECTORIZADOS */}
+      {categories.length > 0 && (
+        <section className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-10">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <span className="text-[11px] font-extrabold uppercase tracking-widest text-sky-600">
+                Explorar por rubro
+              </span>
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                Categorías Destacadas
+              </h2>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Categorías anteriores"
+                onClick={() => catSliderRef.current?.scrollBy({ left: -280, behavior: 'smooth' })}
+                className="p-2 rounded-full border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Siguientes categorías"
+                onClick={() => catSliderRef.current?.scrollBy({ left: 280, behavior: 'smooth' })}
+                className="p-2 rounded-full border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={catSliderRef}
+            className="flex gap-3 overflow-x-auto pb-2 scroll-smooth snap-x"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCat('all');
+                document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className={`snap-start shrink-0 w-32 sm:w-36 p-4 rounded-2xl border flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer ${
+                selectedCat === 'all'
+                  ? 'bg-[#0b1120] text-white border-[#0b1120] shadow-md'
+                  : 'bg-slate-50 hover:bg-white text-slate-800 border-slate-200 hover:border-sky-300'
+              }`}
+            >
+              <div
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
+                  selectedCat === 'all' ? 'bg-sky-500/20 text-sky-400' : 'bg-white text-sky-600 shadow-xs'
+                }`}
+              >
+                <Sparkles className="w-6 h-6" />
+              </div>
+              <span className="text-xs font-bold truncate max-w-full">Todos</span>
+            </button>
+
+            {categories.map((c) => {
+              const active = selectedCat === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCat(c.id);
+                    document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className={`snap-start shrink-0 w-32 sm:w-36 p-4 rounded-2xl border flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[#0b1120] text-white border-[#0b1120] shadow-md'
+                      : 'bg-slate-50 hover:bg-white text-slate-800 border-slate-200 hover:border-sky-300'
+                  }`}
+                >
+                  <div
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
+                      active ? 'bg-sky-500/20 text-sky-400' : 'bg-white text-sky-600 shadow-xs'
+                    }`}
+                  >
+                    <CategoryVectorIcon icon={c.icon} className="w-6 h-6" />
+                  </div>
+                  <span className="text-xs font-bold truncate max-w-full">{c.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* CATALOGO SECTION (Fondo blanco, grillas redondeadas, 2 cols en móvil) */}
       <main id="catalogo" className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -311,7 +407,9 @@ export const CatalogWebsitePage: React.FC = () => {
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
               }`}
             >
-              <span>{c.icon}</span>
+              <span>
+                <CategoryVectorIcon icon={c.icon} className="w-3.5 h-3.5" />
+              </span>
               <span>{c.name}</span>
             </button>
           ))}
@@ -364,8 +462,9 @@ export const CatalogWebsitePage: React.FC = () => {
                       </div>
                     )}
                     {cat && (
-                      <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold text-slate-700 shadow-xs">
-                        {cat.icon} {cat.name}
+                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold text-slate-700 shadow-xs">
+                        <CategoryVectorIcon icon={cat.icon} className="w-3 h-3 text-sky-600" />
+                        {cat.name}
                       </span>
                     )}
                   </div>
@@ -498,30 +597,92 @@ export const CatalogWebsitePage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             className="bg-white text-slate-900 rounded-3xl border border-slate-200 w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl animate-torq-scale-in"
           >
-            <div className="relative aspect-video sm:aspect-[16/10] w-full bg-slate-100 flex items-center justify-center overflow-hidden">
-              {normalizeImageUrl(selectedProduct.imageUrl) ? (
-                <img
-                  src={normalizeImageUrl(selectedProduct.imageUrl)}
-                  alt={selectedProduct.name}
-                  className="w-full h-full object-contain bg-white"
-                />
-              ) : (
-                <div className="flex flex-col items-center justify-center text-slate-400 p-8">
-                  <Package className="w-14 h-14 text-slate-300 mb-2" />
-                  <span className="text-xs font-bold uppercase tracking-wider">
-                    {selectedProduct.brand}
-                  </span>
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => setSelectedProduct(null)}
-                aria-label="Cerrar ficha"
-                className="absolute top-3 right-3 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            {(() => {
+              const rawList =
+                selectedProduct.images && selectedProduct.images.length > 0
+                  ? selectedProduct.images
+                  : selectedProduct.imageUrl
+                  ? [selectedProduct.imageUrl]
+                  : [];
+              const modalImages = rawList
+                .map((u) => normalizeImageUrl(u))
+                .filter((u): u is string => Boolean(u));
+              const currentImg = modalImages[activeModalImgIdx] ?? modalImages[0];
+
+              return (
+                <>
+                  <div className="relative aspect-video sm:aspect-[16/10] w-full bg-slate-100 flex items-center justify-center overflow-hidden">
+                    {currentImg ? (
+                      <img
+                        src={currentImg}
+                        alt={selectedProduct.name}
+                        className="w-full h-full object-contain bg-white"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-slate-400 p-8">
+                        <Package className="w-14 h-14 text-slate-300 mb-2" />
+                        <span className="text-xs font-bold uppercase tracking-wider">
+                          {selectedProduct.brand}
+                        </span>
+                      </div>
+                    )}
+                    {modalImages.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveModalImgIdx(
+                              (prev) => (prev - 1 + modalImages.length) % modalImages.length
+                            )
+                          }
+                          aria-label="Imagen anterior"
+                          className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveModalImgIdx((prev) => (prev + 1) % modalImages.length)
+                          }
+                          aria-label="Imagen siguiente"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProduct(null)}
+                      aria-label="Cerrar ficha"
+                      className="absolute top-3 right-3 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {modalImages.length > 1 && (
+                    <div className="flex items-center gap-2 px-6 pt-3 overflow-x-auto">
+                      {modalImages.map((img, i) => (
+                        <button
+                          key={img + i}
+                          type="button"
+                          onClick={() => setActiveModalImgIdx(i)}
+                          className={`w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer transition ${
+                            i === activeModalImgIdx
+                              ? 'border-sky-500 ring-2 ring-sky-500/20'
+                              : 'border-slate-200 opacity-70 hover:opacity-100'
+                          }`}
+                        >
+                          <img src={img} alt={`Miniatura ${i + 1}`} className="w-full h-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             <div className="p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">

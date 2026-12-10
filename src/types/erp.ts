@@ -34,6 +34,7 @@ export interface Product {
   stock: number;
   minStock: number;
   imageUrl?: string;
+  images?: string[];
   description?: string;
   createdAt?: string;
 }

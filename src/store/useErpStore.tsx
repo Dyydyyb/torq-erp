@@ -143,21 +143,31 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           favorite: Boolean(r.favorite),
         }));
 
-        const products: Product[] = (prodRes.data ?? []).map((r) => ({
-          id: r.id,
-          code: r.code,
-          name: r.name,
-          brand: r.brand,
-          categoryId: r.category_id ?? '',
-          costPrice: Number(r.cost_price),
-          retailPrice: Number(r.retail_price),
-          wholesalePrice: Number(r.wholesale_price),
-          stock: Number(r.stock),
-          minStock: Number(r.min_stock),
-          imageUrl: r.image_url ?? undefined,
-          description: r.description ?? undefined,
-          createdAt: r.created_at ?? undefined,
-        }));
+        const products: Product[] = (prodRes.data ?? []).map((r) => {
+          const rawImages = Array.isArray(r.images)
+            ? (r.images as string[]).filter((u) => typeof u === 'string' && u.trim().length > 0)
+            : [];
+          const primaryImg = r.image_url ?? rawImages[0] ?? undefined;
+          const mergedImages = primaryImg
+            ? [primaryImg, ...rawImages.filter((u) => u !== primaryImg)]
+            : rawImages;
+          return {
+            id: r.id,
+            code: r.code,
+            name: r.name,
+            brand: r.brand,
+            categoryId: r.category_id ?? '',
+            costPrice: Number(r.cost_price),
+            retailPrice: Number(r.retail_price),
+            wholesalePrice: Number(r.wholesale_price),
+            stock: Number(r.stock),
+            minStock: Number(r.min_stock),
+            imageUrl: primaryImg,
+            images: mergedImages,
+            description: r.description ?? undefined,
+            createdAt: r.created_at ?? undefined,
+          };
+        });
 
         const orders: Order[] = (ordRes.data ?? []).map((r) => ({
           id: r.id,
@@ -512,9 +522,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
         const { error: insErr } = await supabase.from('products').insert({
           ...baseInsert,
+          images: newProduct.images ?? (newProduct.imageUrl ? [newProduct.imageUrl] : []),
           description: newProduct.description ?? null,
         });
-        if (insErr && insErr.message?.includes('description')) {
+        if (insErr && (insErr.message?.includes('description') || insErr.message?.includes('images'))) {
           await supabase.from('products').insert(baseInsert);
         }
         if (initialMov) {
@@ -576,11 +587,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (updates.stock !== undefined) dbUpdates.stock = updates.stock;
         if (updates.minStock !== undefined) dbUpdates.min_stock = updates.minStock;
         if (updates.imageUrl !== undefined) dbUpdates.image_url = updates.imageUrl || null;
+        if (updates.images !== undefined) dbUpdates.images = updates.images;
         if (updates.description !== undefined) dbUpdates.description = updates.description || null;
         if (Object.keys(dbUpdates).length > 0) {
           const { error: updErr } = await supabase.from('products').update(dbUpdates).eq('id', id);
-          if (updErr && updErr.message?.includes('description')) {
-            const { description: _omit, ...restUpdates } = dbUpdates;
+          if (updErr && (updErr.message?.includes('description') || updErr.message?.includes('images'))) {
+            const { description: _omitD, images: _omitI, ...restUpdates } = dbUpdates;
             if (Object.keys(restUpdates).length > 0) {
               await supabase.from('products').update(restUpdates).eq('id', id);
             }

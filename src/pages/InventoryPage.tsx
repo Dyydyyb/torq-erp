@@ -8,6 +8,7 @@ import {
   Trash2,
   PackagePlus,
   X,
+  Star,
 } from 'lucide-react';
 import { useErp } from '../store/useErpStore';
 import { Modal } from '../components/Modal';
@@ -53,6 +54,7 @@ export const InventoryPage: React.FC = () => {
   const [formStock, setFormStock] = useState('0');
   const [formMinStock, setFormMinStock] = useState('5');
   const [formImageUrl, setFormImageUrl] = useState('');
+  const [formImages, setFormImages] = useState<string[]>([]);
   const [formDescription, setFormDescription] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -122,6 +124,7 @@ export const InventoryPage: React.FC = () => {
     setFormStock('0');
     setFormMinStock('5');
     setFormImageUrl('');
+    setFormImages([]);
     setFormDescription('');
     setCreatingProduct(true);
   };
@@ -137,9 +140,27 @@ export const InventoryPage: React.FC = () => {
     setFormWholesale(String(p.wholesalePrice));
     setFormStock(String(p.stock));
     setFormMinStock(String(p.minStock));
-    setFormImageUrl(p.imageUrl ?? '');
+    const initialImgs =
+      p.images && p.images.length > 0 ? p.images : p.imageUrl ? [p.imageUrl] : [];
+    setFormImages(initialImgs);
+    setFormImageUrl('');
     setFormDescription(p.description ?? '');
     setEditingProduct(p);
+  };
+
+  const handleAddImageToGallery = () => {
+    const normalized = normalizeImageUrl(formImageUrl);
+    if (!normalized) return;
+    setFormImages((prev) => (prev.includes(normalized) ? prev : [...prev, normalized]));
+    setFormImageUrl('');
+  };
+
+  const handleSetPrimaryImage = (url: string) => {
+    setFormImages((prev) => [url, ...prev.filter((u) => u !== url)]);
+  };
+
+  const handleRemoveImage = (url: string) => {
+    setFormImages((prev) => prev.filter((u) => u !== url));
   };
 
   const handleSaveProduct = (e: React.FormEvent) => {
@@ -153,6 +174,11 @@ export const InventoryPage: React.FC = () => {
       return;
     }
 
+    const pendingUrl = normalizeImageUrl(formImageUrl);
+    const finalImages = pendingUrl && !formImages.includes(pendingUrl)
+      ? [...formImages, pendingUrl]
+      : formImages;
+
     const payload = {
       code: normalizedCode,
       name: formName.trim().toUpperCase(),
@@ -163,7 +189,8 @@ export const InventoryPage: React.FC = () => {
       wholesalePrice: Math.max(0, Number(formWholesale) || 0),
       stock: Math.max(0, Number(formStock) || 0),
       minStock: Math.max(0, Number(formMinStock) || 0),
-      imageUrl: normalizeImageUrl(formImageUrl),
+      imageUrl: finalImages[0],
+      images: finalImages,
       description: formDescription.trim() || undefined,
     };
     if (!payload.name) return;
@@ -639,27 +666,70 @@ export const InventoryPage: React.FC = () => {
                 />
               </div>
             </div>
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 space-y-2">
               <label htmlFor="prod-image" className="font-semibold text-slate-600 dark:text-slate-300">
-                URL de Imagen (Google Drive o link directo)
+                Imágenes del Producto (Google Drive o link directo · la 1ra es la principal)
               </label>
-              <div className="mt-1 flex items-center gap-2">
+              <div className="flex items-center gap-2">
                 <input
                   id="prod-image"
                   type="url"
                   value={formImageUrl}
                   onChange={(e) => setFormImageUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddImageToGallery();
+                    }
+                  }}
                   placeholder="https://drive.google.com/file/d/... o https://..."
                   className="flex-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
-                {normalizeImageUrl(formImageUrl) && (
-                  <img
-                    src={normalizeImageUrl(formImageUrl)}
-                    alt="Vista previa"
-                    className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                  />
-                )}
+                <button
+                  type="button"
+                  onClick={handleAddImageToGallery}
+                  className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shrink-0"
+                >
+                  + Agregar
+                </button>
               </div>
+              {formImages.length > 0 && (
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1">
+                  {formImages.map((url, idx) => (
+                    <div
+                      key={url}
+                      className={`relative rounded-xl overflow-hidden border-2 bg-slate-100 dark:bg-slate-800 ${
+                        idx === 0
+                          ? 'border-amber-400 ring-2 ring-amber-400/30'
+                          : 'border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <img src={url} alt={`Img ${idx + 1}`} className="w-full h-16 object-cover" />
+                      <div className="flex items-center justify-between px-1.5 py-1 bg-white/90 dark:bg-slate-900/90 text-[10px]">
+                        <button
+                          type="button"
+                          onClick={() => handleSetPrimaryImage(url)}
+                          title="Marcar como principal"
+                          className={`inline-flex items-center gap-0.5 font-bold cursor-pointer ${
+                            idx === 0 ? 'text-amber-500' : 'text-slate-500 hover:text-amber-500'
+                          }`}
+                        >
+                          <Star className={`w-3 h-3 ${idx === 0 ? 'fill-amber-400' : ''}`} />
+                          {idx === 0 ? 'Principal' : 'Usar'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveImage(url)}
+                          title="Quitar imagen"
+                          className="text-rose-500 hover:text-rose-600 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="prod-desc" className="font-semibold text-slate-600 dark:text-slate-300">

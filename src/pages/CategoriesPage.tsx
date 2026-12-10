@@ -4,8 +4,7 @@ import { useErp } from '../store/useErpStore';
 import { Modal } from '../components/Modal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import type { Category } from '../types/erp';
-
-const EMOJI_PRESETS = ['💡', '⚡', '📱', '🎧', '🔌', '🏠', '🔋', '📷', '🖥️', '🎮', '🔧', '📦'];
+import { CategoryVectorIcon, VECTOR_CATEGORY_ICONS } from '../utils/categoryIcons';
 
 export const CategoriesPage: React.FC = () => {
   const {
@@ -21,7 +20,7 @@ export const CategoriesPage: React.FC = () => {
   const [editing, setEditing] = useState<Category | null>(null);
   const [deletingCat, setDeletingCat] = useState<Category | null>(null);
   const [name, setName] = useState('');
-  const [icon, setIcon] = useState('📦');
+  const [icon, setIcon] = useState('vec:package');
 
   const productCountByCat = useMemo(() => {
     const map = new Map<string, number>();
@@ -34,7 +33,7 @@ export const CategoriesPage: React.FC = () => {
   const openCreate = () => {
     setEditing(null);
     setName('');
-    setIcon('📦');
+    setIcon('vec:package');
     setModalOpen(true);
   };
 
@@ -99,8 +98,8 @@ export const CategoriesPage: React.FC = () => {
                 className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between gap-4"
               >
                 <div className="flex items-start justify-between">
-                  <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-2xl">
-                    {c.icon}
+                  <div className="w-11 h-11 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                    <CategoryVectorIcon icon={c.icon} className="w-6 h-6" />
                   </div>
                   <div className="flex items-center gap-1">
                     <button
@@ -191,23 +190,31 @@ export const CategoriesPage: React.FC = () => {
             </div>
 
             <div>
-              <span className="font-semibold text-slate-600 dark:text-slate-300">Ícono</span>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {EMOJI_PRESETS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    aria-label={`Elegir ícono ${em}`}
-                    onClick={() => setIcon(em)}
-                    className={`w-9 h-9 rounded-xl text-lg flex items-center justify-center border cursor-pointer ${
-                      icon === em
-                        ? 'border-sky-500 bg-sky-50 dark:bg-sky-500/20'
-                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800'
-                    }`}
-                  >
-                    {em}
-                  </button>
-                ))}
+              <span className="font-semibold text-slate-600 dark:text-slate-300">
+                Logo Vectorizado (visible en el slider de la web)
+              </span>
+              <div className="mt-2 grid grid-cols-5 gap-2">
+                {VECTOR_CATEGORY_ICONS.map((preset) => {
+                  const { Icon } = preset;
+                  const active = icon === preset.key;
+                  return (
+                    <button
+                      key={preset.key}
+                      type="button"
+                      title={preset.label}
+                      aria-label={`Elegir logo ${preset.label}`}
+                      onClick={() => setIcon(preset.key)}
+                      className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border transition-all cursor-pointer ${
+                        active
+                          ? 'border-sky-500 bg-sky-50 dark:bg-sky-500/20 text-sky-600 dark:text-sky-400'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-sky-300'
+                      }`}
+                    >
+                      <Icon className="w-5 h-5" />
+                      <span className="text-[9px] font-bold truncate max-w-full">{preset.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
