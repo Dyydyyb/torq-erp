@@ -64,6 +64,11 @@ interface CompleteSaleInput {
   paymentMethod: PaymentMethod;
   discountType: 'fixed' | 'percent';
   discountValue: number;
+  saleDate?: string;
+}
+
+function sortByDateDesc<T extends { date: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
 interface ErpContextValue extends ErpState {
@@ -377,18 +382,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         setPendingSalesCount(unsyncedPending.length);
 
-        const mergedOrders = [
+        const mergedOrders = sortByDateDesc([
           ...unsyncedPending.map((p) => p.order),
           ...orders,
-        ];
-        const mergedStockHistory = [
+        ]);
+        const mergedStockHistory = sortByDateDesc([
           ...unsyncedPending.flatMap((p) => p.movements).filter((m) => !remoteMovIds.has(m.id)),
           ...stockHistory,
-        ];
-        const mergedTransactions = [
+        ]);
+        const mergedTransactions = sortByDateDesc([
           ...unsyncedPending.map((p) => p.transaction).filter((t) => !remoteTxIds.has(t.id)),
           ...transactions,
-        ];
+        ]);
 
         setState((prev) => ({
           ...prev,
@@ -444,8 +449,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const completeSale = async (input: CompleteSaleInput): Promise<Order> => {
-    const nowIso = new Date().toISOString();
-    const orderId = generateOrderId();
+    const parsedDate = input.saleDate ? new Date(input.saleDate) : new Date();
+    const saleDateObj = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+    const nowIso = saleDateObj.toISOString();
+    const orderId = generateOrderId(saleDateObj);
 
     const orderItems: OrderItem[] = input.items.map(({ product, quantity }) => {
       const unitPrice =
@@ -539,9 +546,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const nextStock = stockById.get(p.id);
         return nextStock !== undefined ? { ...p, stock: nextStock } : p;
       }),
-      orders: [newOrder, ...prev.orders],
-      stockHistory: [...newMovements, ...prev.stockHistory],
-      transactions: [newTx, ...prev.transactions],
+      orders: sortByDateDesc([newOrder, ...prev.orders]),
+      stockHistory: sortByDateDesc([...newMovements, ...prev.stockHistory]),
+      transactions: sortByDateDesc([newTx, ...prev.transactions]),
     }));
 
     if (supabase) {

@@ -16,18 +16,20 @@ export const OrdersPage: React.FC = () => {
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return orders.filter((o) => {
-      if (statusFilter !== 'all' && o.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        o.id.toLowerCase().includes(q) ||
-        o.customerName.toLowerCase().includes(q) ||
-        o.customerPhone.toLowerCase().includes(q) ||
-        o.items.some(
-          (i) => i.productCode.toLowerCase().includes(q) || i.productName.toLowerCase().includes(q)
-        )
-      );
-    });
+    return orders
+      .filter((o) => {
+        if (statusFilter !== 'all' && o.status !== statusFilter) return false;
+        if (!q) return true;
+        return (
+          o.id.toLowerCase().includes(q) ||
+          o.customerName.toLowerCase().includes(q) ||
+          o.customerPhone.toLowerCase().includes(q) ||
+          o.items.some(
+            (i) => i.productCode.toLowerCase().includes(q) || i.productName.toLowerCase().includes(q)
+          )
+        );
+      })
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [orders, search, statusFilter]);
 
   return (

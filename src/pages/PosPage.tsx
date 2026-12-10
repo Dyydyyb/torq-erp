@@ -15,6 +15,7 @@ import {
   Tag,
   X,
   Star,
+  Calendar,
 } from 'lucide-react';
 import { useErp } from '../store/useErpStore';
 import { Modal } from '../components/Modal';
@@ -40,6 +41,7 @@ export const PosPage: React.FC = () => {
   const [cashTendered, setCashTendered] = useState('');
   const [discountType, setDiscountType] = useState<'fixed' | 'percent'>('fixed');
   const [discountInput, setDiscountInput] = useState('');
+  const [saleDateInput, setSaleDateInput] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [isSavingSale, setIsSavingSale] = useState(false);
 
@@ -145,12 +147,14 @@ export const PosPage: React.FC = () => {
         paymentMethod,
         discountType,
         discountValue: effectiveDiscount,
+        saleDate: saleDateInput ? new Date(saleDateInput).toISOString() : undefined,
       });
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
       setDiscountInput('');
       setCashTendered('');
+      setSaleDateInput('');
       setConfirmedOrder(order);
     } finally {
       setIsSavingSale(false);
@@ -443,6 +447,40 @@ export const PosPage: React.FC = () => {
                 className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
               />
             </div>
+          </div>
+
+          {/* Fecha de Venta (opcional para cargar ventas anteriores) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="pos-sale-date"
+                className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1"
+              >
+                <Calendar className="w-3 h-3" />
+                Fecha de Venta (Opcional)
+              </label>
+              {saleDateInput && (
+                <button
+                  type="button"
+                  onClick={() => setSaleDateInput('')}
+                  className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                >
+                  Usar ahora
+                </button>
+              )}
+            </div>
+            <input
+              id="pos-sale-date"
+              type="datetime-local"
+              value={saleDateInput}
+              onChange={(e) => setSaleDateInput(e.target.value)}
+              className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+            />
+            <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              {saleDateInput
+                ? 'Se registrará con la fecha y hora elegida.'
+                : 'Vacío = fecha y hora actual.'}
+            </p>
           </div>
 
           {/* Método de Pago */}
