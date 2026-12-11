@@ -34,6 +34,7 @@ import { formatARS, formatShortARS } from '../utils/format';
 
 type PeriodMode = 'diario' | 'semanal' | 'mensual';
 type ChartKind = 'bar' | 'line' | 'area' | 'donut' | 'pie';
+type ChartGranularity = 'day' | 'week' | 'month';
 
 const PIE_COLORS = [
   '#0ea5e9',
@@ -95,6 +96,8 @@ export const DashboardPage: React.FC = () => {
   const [topChartType, setTopChartType] = useState<ChartKind>('bar');
   const [balanceChartType, setBalanceChartType] = useState<ChartKind>('line');
   const [catChartType, setCatChartType] = useState<ChartKind>('bar');
+  const [chartGranularity, setChartGranularity] = useState<ChartGranularity>('day');
+  const [chartPeriodCount, setChartPeriodCount] = useState<number>(6);
 
   const dateRange = useMemo(() => {
     const end = new Date();
@@ -173,37 +176,72 @@ export const DashboardPage: React.FC = () => {
       }
     >();
 
-    const cursor = new Date(dateRange.start);
-    const limit = new Date(dateRange.end);
-    let guard = 0;
-    while (cursor <= limit && guard < 35) {
-      guard++;
-      const key = cursor.toISOString().slice(0, 10);
-      const label = `${cursor.getDate()}/${cursor.getMonth() + 1}`;
-      map.set(key, {
-        label,
-        sortKey: cursor.getTime(),
-        ventas: 0,
-        costos: 0,
-        ingresos: 0,
-        egresos: 0,
-        balance: 0,
-      });
-      cursor.setDate(cursor.getDate() + 1);
+    const getBucketKeyAndLabel = (d: Date): { key: string; label: string; sortKey: number } => {
+      if (chartGranularity === 'month') {
+        const y = d.getFullYear();
+        const m = d.getMonth();
+        const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+        const label = d.toLocaleDateString('es-AR', { month: 'short', year: '2-digit' });
+        return { key, label, sortKey: new Date(y, m, 1).getTime() };
+      }
+      if (chartGranularity === 'week') {
+        const startOfWeek = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        const day = startOfWeek.getDay();
+        const diff = day === 0 ? -6 : 1 - day; // Monday start
+        startOfWeek.setDate(startOfWeek.getDate() + diff);
+        const key = `${startOfWeek.getFullYear()}-${String(startOfWeek.getMonth() + 1).padStart(2, '0')}-${String(
+          startOfWeek.getDate()
+        ).padStart(2, '0')}`;
+        const label = `Sem ${startOfWeek.getDate()}/${startOfWeek.getMonth() + 1}`;
+        return { key, label, sortKey: startOfWeek.getTime() };
+      }
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+        d.getDate()
+      ).padStart(2, '0')}`;
+      const label = `${d.getDate()}/${d.getMonth() + 1}`;
+      return { key, label, sortKey: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() };
+    };
+
+    const refEnd = new Date();
+    if (chartGranularity === 'month') {
+      for (let i = chartPeriodCount - 1; i >= 0; i--) {
+        const d = new Date(refEnd.getFullYear(), refEnd.getMonth() - i, 1);
+        const b = getBucketKeyAndLabel(d);
+        map.set(b.key, { ...b, ventas: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
+      }
+    } else if (chartGranularity === 'week') {
+      for (let i = chartPeriodCount - 1; i >= 0; i--) {
+        const d = new Date(refEnd.getFullYear(), refEnd.getMonth(), refEnd.getDate() - i * 7);
+        const b = getBucketKeyAndLabel(d);
+        map.set(b.key, { ...b, ventas: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
+      }
+    } else {
+      const cursor = new Date(dateRange.start);
+      const limit = new Date(dateRange.end);
+      let guard = 0;
+      while (cursor <= limit && guard < 35) {
+        guard++;
+        const b = getBucketKeyAndLabel(cursor);
+        map.set(b.key, { ...b, ventas: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
+        cursor.setDate(cursor.getDate() + 1);
+      }
     }
 
-    for (const o of filteredOrders) {
-      const key = o.date.slice(0, 10);
-      const entry = map.get(key);
+    const sourceOrders = chartGranularity === 'day' ? filteredOrders : orders;
+    const sourceTx = chartGranularity === 'day' ? filteredTransactions : transactions;
+
+    for (const o of sourceOrders) {
+      const b = getBucketKeyAndLabel(new Date(o.date));
+      const entry = map.get(b.key);
       if (entry) {
         entry.ventas += o.total;
         entry.costos += o.totalCost;
       }
     }
 
-    for (const t of filteredTransactions) {
-      const key = t.date.slice(0, 10);
-      const entry = map.get(key);
+    for (const t of sourceTx) {
+      const b = getBucketKeyAndLabel(new Date(t.date));
+      const entry = map.get(b.key);
       if (entry) {
         if (t.type === 'INGRESO') entry.ingresos += t.amount;
         else entry.egresos += t.amount;
@@ -229,7 +267,7 @@ export const DashboardPage: React.FC = () => {
       egresos: totalFlujo > 0 ? Number(((d.egresos / totalFlujo) * 100).toFixed(2)) : 0,
       balance: d.ventas > 0 ? Number(((d.balance / d.ventas) * 100).toFixed(2)) : 0,
     }));
-  }, [dateRange, filteredOrders, filteredTransactions, percentMode]);
+  }, [dateRange, filteredOrders, filteredTransactions, orders, transactions, percentMode, chartGranularity, chartPeriodCount]);
 
   const topProducts = useMemo(() => {
     const counts = new Map<string, { name: string; unidades: number; monto: number }>();
@@ -533,7 +571,60 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 2x2 Charts Grid */}
+      {/* 2x2 Charts Grid + Granularity Bar */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+            Agrupar gráficos por:
+          </span>
+          {(
+            [
+              { id: 'day', label: 'Por Día' },
+              { id: 'week', label: 'Por Semana' },
+              { id: 'month', label: 'Por Mes' },
+            ] as const
+          ).map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              onClick={() => setChartGranularity(g.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                chartGranularity === g.id
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {g.label}
+            </button>
+          ))}
+        </div>
+
+        {(chartGranularity === 'week' || chartGranularity === 'month') && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
+              Últimos:
+            </span>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 12].map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setChartPeriodCount(n)}
+                className={`w-7 h-7 rounded-lg text-xs font-bold tabular-nums cursor-pointer ${
+                  chartPeriodCount === n
+                    ? 'bg-slate-900 dark:bg-sky-500 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                }`}
+              >
+                {n}
+              </button>
+            ))}
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 ml-1">
+              {chartGranularity === 'week' ? 'semanas' : 'meses'}
+            </span>
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Chart 1: Ventas del Período */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs">
@@ -543,7 +634,9 @@ export const DashboardPage: React.FC = () => {
                 Ventas del Período {percentMode && '(%)'}
               </h2>
               <p className="text-xs text-slate-400">
-                {percentMode ? 'Participación porcentual por día' : 'Monto de venta diario'}
+                {percentMode
+                  ? `Participación porcentual por ${chartGranularity === 'day' ? 'día' : chartGranularity === 'week' ? 'semana' : 'mes'}`
+                  : `Monto de venta ${chartGranularity === 'day' ? 'diario' : chartGranularity === 'week' ? 'semanal' : 'mensual'}`}
               </p>
             </div>
             <ChartSwitcher value={salesChartType} onChange={setSalesChartType} />
