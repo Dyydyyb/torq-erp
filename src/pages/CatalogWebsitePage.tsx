@@ -3,6 +3,7 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
+  ArrowLeft,
   MapPin,
   Sparkles,
   Tag,
@@ -75,13 +76,57 @@ export const CatalogWebsitePage: React.FC = () => {
   const [selectedCat, setSelectedCat] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>('newest');
   const [visibleCount, setVisibleCount] = useState(24);
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const m = window.location.pathname.match(/^\/producto\/([^/]+)/);
+    return m?.[1] ? decodeURIComponent(m[1]) : null;
+  });
   const [activeModalImgIdx, setActiveModalImgIdx] = useState(0);
   const catSliderRef = useRef<HTMLDivElement | null>(null);
 
+  const selectedProduct = useMemo(
+    () => (selectedProductId ? products.find((p) => p.id === selectedProductId) ?? null : null),
+    [products, selectedProductId]
+  );
+
+  const openProductPage = (p: Product) => {
+    setSelectedProductId(p.id);
+    setActiveModalImgIdx(0);
+    if (typeof window !== 'undefined') {
+      window.history.pushState({ productId: p.id }, '', `/producto/${encodeURIComponent(p.id)}`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const closeProductPage = () => {
+    setSelectedProductId(null);
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  useEffect(() => {
+    const onPop = () => {
+      const m = window.location.pathname.match(/^\/producto\/([^/]+)/);
+      setSelectedProductId(m?.[1] ? decodeURIComponent(m[1]) : null);
+      setActiveModalImgIdx(0);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   useEffect(() => {
     setActiveModalImgIdx(0);
-  }, [selectedProduct]);
+  }, [selectedProductId]);
+
+  const recommendedProducts = useMemo(() => {
+    if (!selectedProduct) return [];
+    const others = products.filter((p) => p.id !== selectedProduct.id);
+    const sameCat = others.filter((p) => p.categoryId === selectedProduct.categoryId);
+    const diffCat = others.filter((p) => p.categoryId !== selectedProduct.categoryId);
+    return [...sameCat, ...diffCat].slice(0, 4);
+  }, [products, selectedProduct]);
 
   // Reset pagination when filters change
   useEffect(() => {
@@ -95,16 +140,6 @@ export const CatalogWebsitePage: React.FC = () => {
     }, 4500);
     return () => window.clearInterval(id);
   }, []);
-
-  // Close product modal on Escape
-  useEffect(() => {
-    if (!selectedProduct) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedProduct(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selectedProduct]);
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, { name: string; icon: string }>();
@@ -147,7 +182,14 @@ export const CatalogWebsitePage: React.FC = () => {
       {/* HEADER (ERP Dark Palette #0b1120 + Logo + Gorro Navideño + Buscador) */}
       <header className="sticky top-0 z-30 bg-[#0b1120] text-white border-b border-slate-800/80 shadow-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          <a href="#top" className="flex items-center gap-3 pt-1">
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              closeProductPage();
+            }}
+            className="flex items-center gap-3 pt-1"
+          >
             <SantaHatLogo size="md" />
             <div>
               <div className="font-extrabold tracking-tight text-white text-lg leading-none">
@@ -163,7 +205,10 @@ export const CatalogWebsitePage: React.FC = () => {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                if (selectedProductId) closeProductPage();
+              }}
               placeholder="Buscar auriculares, cargadores, parlantes..."
               aria-label="Buscar en catálogo"
               className="w-full pl-10 pr-8 py-2.5 rounded-2xl bg-slate-900/90 border border-slate-700/80 text-xs text-white placeholder-slate-400 focus:border-sky-400"
@@ -182,7 +227,250 @@ export const CatalogWebsitePage: React.FC = () => {
         </div>
       </header>
 
-      {/* FULL-WIDTH HERO SLIDER */}
+      {selectedProduct ? (
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-12 animate-torq-fade-up">
+          {/* Breadcrumb & Volver */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={closeProductPage}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Volver al catálogo
+            </button>
+            <div className="text-xs text-slate-400 font-medium truncate">
+              Catálogo / {categoryMap.get(selectedProduct.categoryId)?.name ?? 'General'} /{' '}
+              <span className="text-slate-700 font-bold">{selectedProduct.name}</span>
+            </div>
+          </div>
+
+          {/* Ficha Completa del Producto */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Galería de Imágenes */}
+            <div className="lg:col-span-6 space-y-3">
+              {(() => {
+                const rawList =
+                  selectedProduct.images && selectedProduct.images.length > 0
+                    ? selectedProduct.images
+                    : selectedProduct.imageUrl
+                      ? [selectedProduct.imageUrl]
+                      : [];
+                const galleryImages = rawList
+                  .map((u) => normalizeImageUrl(u))
+                  .filter((u): u is string => Boolean(u));
+                const currentImg = galleryImages[activeModalImgIdx] ?? galleryImages[0];
+
+                return (
+                  <>
+                    <div className="relative aspect-square w-full rounded-3xl bg-slate-50 border border-slate-200/90 flex items-center justify-center overflow-hidden shadow-xs">
+                      {currentImg ? (
+                        <img
+                          src={currentImg}
+                          alt={selectedProduct.name}
+                          className="w-full h-full object-contain bg-white p-4"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center text-slate-400 p-8">
+                          <Package className="w-16 h-16 text-slate-300 mb-2" />
+                          <span className="text-xs font-bold uppercase tracking-wider">
+                            {selectedProduct.brand}
+                          </span>
+                        </div>
+                      )}
+                      {galleryImages.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveModalImgIdx(
+                                (prev) => (prev - 1 + galleryImages.length) % galleryImages.length
+                              )
+                            }
+                            aria-label="Imagen anterior"
+                            className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
+                          >
+                            <ChevronLeft className="w-5 h-5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveModalImgIdx((prev) => (prev + 1) % galleryImages.length)
+                            }
+                            aria-label="Imagen siguiente"
+                            className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
+                          >
+                            <ChevronRight className="w-5 h-5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    {galleryImages.length > 1 && (
+                      <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                        {galleryImages.map((img, i) => (
+                          <button
+                            key={img + i}
+                            type="button"
+                            onClick={() => setActiveModalImgIdx(i)}
+                            className={`w-16 h-16 rounded-2xl overflow-hidden border-2 shrink-0 cursor-pointer transition ${
+                              i === activeModalImgIdx
+                                ? 'border-sky-500 ring-2 ring-sky-500/20'
+                                : 'border-slate-200 opacity-70 hover:opacity-100'
+                            }`}
+                          >
+                            <img src={img} alt={`Miniatura ${i + 1}`} className="w-full h-full object-cover" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+
+            {/* Detalle Técnico & Descripción */}
+            <div className="lg:col-span-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-bold">
+                  <CategoryVectorIcon
+                    icon={categoryMap.get(selectedProduct.categoryId)?.icon}
+                    className="w-3.5 h-3.5"
+                  />
+                  {categoryMap.get(selectedProduct.categoryId)?.name ?? 'General'}
+                </span>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-bold ${
+                    selectedProduct.stock > 0
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {selectedProduct.stock > 0 ? 'Disponible en local' : 'Sin stock actual'}
+                </span>
+              </div>
+
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  {selectedProduct.brand} · SKU #{selectedProduct.code}
+                </div>
+                <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mt-1 leading-tight">
+                  {selectedProduct.name}
+                </h1>
+              </div>
+
+              {selectedProduct.retailPrice > 0 ? (
+                <div className="text-3xl font-extrabold text-sky-600 tabular-nums">
+                  {formatARS(selectedProduct.retailPrice)}
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-slate-100 text-slate-600 text-xs font-bold">
+                  <Tag className="w-3.5 h-3.5 text-sky-600" />
+                  Consultar precio en local
+                </div>
+              )}
+
+              <div className="rounded-3xl bg-slate-50 border border-slate-200/80 p-5 space-y-2">
+                <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase tracking-wider">
+                  <Info className="w-4 h-4 text-sky-600" />
+                  Descripción del Producto
+                </div>
+                <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                  {selectedProduct.description?.trim() ||
+                    'Producto disponible en el catálogo oficial de Torq Varela. Acercate a nuestro local en Florencio Varela para verlo en persona.'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-white">
+                  <div className="text-slate-400 font-semibold">Marca</div>
+                  <div className="font-extrabold text-slate-900 mt-0.5">{selectedProduct.brand}</div>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-white">
+                  <div className="text-slate-400 font-semibold">Código SKU</div>
+                  <div className="font-extrabold text-slate-900 mt-0.5 font-mono">
+                    {selectedProduct.code}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Productos Recomendados */}
+          {recommendedProducts.length > 0 && (
+            <section className="pt-6 border-t border-slate-200 space-y-5">
+              <div>
+                <span className="text-xs font-extrabold uppercase tracking-widest text-sky-600">
+                  También te puede interesar
+                </span>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mt-0.5">
+                  Productos Recomendados
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-5">
+                {recommendedProducts.map((rec) => {
+                  const recImg = normalizeImageUrl(rec.imageUrl);
+                  const recCat = categoryMap.get(rec.categoryId);
+                  return (
+                    <button
+                      key={rec.id}
+                      type="button"
+                      onClick={() => openProductPage(rec)}
+                      className="group text-left bg-white rounded-2xl border border-slate-200/90 hover:border-sky-300 shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col cursor-pointer"
+                    >
+                      <div className="relative aspect-square w-full bg-slate-50 overflow-hidden flex items-center justify-center">
+                        {recImg ? (
+                          <img
+                            src={recImg}
+                            alt={rec.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center text-slate-300 p-4 text-center">
+                            <Package className="w-9 h-9 mb-1 text-slate-300 group-hover:text-sky-400 transition-colors" />
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              {rec.brand}
+                            </span>
+                          </div>
+                        )}
+                        {recCat && (
+                          <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/90 text-[10px] font-bold text-slate-700 shadow-xs">
+                            <CategoryVectorIcon icon={recCat.icon} className="w-3 h-3 text-sky-600" />
+                            {recCat.name}
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            {rec.brand} · #{rec.code}
+                          </div>
+                          <h3 className="text-xs sm:text-sm font-bold text-slate-900 mt-0.5 line-clamp-2 group-hover:text-sky-600 transition-colors">
+                            {rec.name}
+                          </h3>
+                        </div>
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
+                          {rec.retailPrice > 0 ? (
+                            <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                              {formatARS(rec.retailPrice)}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-bold text-sky-600">Ver ficha</span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </main>
+      ) : (
+        <>
+          {/* FULL-WIDTH HERO SLIDER */}
       <section
         id="top"
         className="relative w-full h-[420px] sm:h-[520px] lg:h-[600px] overflow-hidden bg-[#0b1120]"
@@ -431,7 +719,7 @@ export const CatalogWebsitePage: React.FC = () => {
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() => setSelectedProduct(p)}
+                    onClick={() => openProductPage(p)}
                     style={{ animationDelay: `${Math.min(idx * 35, 350)}ms` }}
                     className="group text-left bg-white rounded-2xl border border-slate-200/90 hover:border-sky-300 shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col animate-torq-fade-up cursor-pointer"
                   >
@@ -511,6 +799,8 @@ export const CatalogWebsitePage: React.FC = () => {
       </>
         )}
     </main>
+        </>
+      )}
 
       {/* FOOTER (ERP Dark Palette + Logo con Gorro Navideño + Instagram + Google Maps) */ }
   <footer className="bg-[#0b1120] text-slate-300 border-t border-slate-800/80 mt-12">
@@ -576,150 +866,6 @@ export const CatalogWebsitePage: React.FC = () => {
       © {new Date().getFullYear()} Torq Varela · Catálogo Web
     </div>
   </footer>
-
-  {/* MODAL: FICHA DEL PRODUCTO (Solo lectura / catálogo, sin compra ni contacto) */ }
-  {
-    selectedProduct && (
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-        onClick={() => setSelectedProduct(null)}
-      >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="bg-white text-slate-900 rounded-3xl border border-slate-200 w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl animate-torq-scale-in"
-        >
-          {(() => {
-            const rawList =
-              selectedProduct.images && selectedProduct.images.length > 0
-                ? selectedProduct.images
-                : selectedProduct.imageUrl
-                  ? [selectedProduct.imageUrl]
-                  : [];
-            const modalImages = rawList
-              .map((u) => normalizeImageUrl(u))
-              .filter((u): u is string => Boolean(u));
-            const currentImg = modalImages[activeModalImgIdx] ?? modalImages[0];
-
-            return (
-              <>
-                <div className="relative aspect-video sm:aspect-[16/10] w-full bg-slate-100 flex items-center justify-center overflow-hidden">
-                  {currentImg ? (
-                    <img
-                      src={currentImg}
-                      alt={selectedProduct.name}
-                      className="w-full h-full object-contain bg-white"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-slate-400 p-8">
-                      <Package className="w-14 h-14 text-slate-300 mb-2" />
-                      <span className="text-xs font-bold uppercase tracking-wider">
-                        {selectedProduct.brand}
-                      </span>
-                    </div>
-                  )}
-                  {modalImages.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActiveModalImgIdx(
-                            (prev) => (prev - 1 + modalImages.length) % modalImages.length
-                          )
-                        }
-                        aria-label="Imagen anterior"
-                        className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActiveModalImgIdx((prev) => (prev + 1) % modalImages.length)
-                        }
-                        aria-label="Imagen siguiente"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProduct(null)}
-                    aria-label="Cerrar ficha"
-                    className="absolute top-3 right-3 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {modalImages.length > 1 && (
-                  <div className="flex items-center gap-2 px-6 pt-3 overflow-x-auto">
-                    {modalImages.map((img, i) => (
-                      <button
-                        key={img + i}
-                        type="button"
-                        onClick={() => setActiveModalImgIdx(i)}
-                        className={`w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer transition ${i === activeModalImgIdx
-                          ? 'border-sky-500 ring-2 ring-sky-500/20'
-                          : 'border-slate-200 opacity-70 hover:opacity-100'
-                          }`}
-                      >
-                        <img src={img} alt={`Miniatura ${i + 1}`} className="w-full h-full object-cover" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            );
-          })()}
-
-          <div className="p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
-                  <Tag className="w-3 h-3 text-sky-600" />
-                  {categoryMap.get(selectedProduct.categoryId)?.name ?? 'General'}
-                </span>
-                <span className="text-[11px] font-bold text-slate-400">
-                  SKU #{selectedProduct.code} · {selectedProduct.brand}
-                </span>
-              </div>
-              <span
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${selectedProduct.stock > 0
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'bg-slate-100 text-slate-500'
-                  }`}
-              >
-                {selectedProduct.stock > 0 ? 'Disponible en local' : 'Sin stock actual'}
-              </span>
-            </div>
-
-            <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight">
-              {selectedProduct.name}
-            </h3>
-
-            {selectedProduct.retailPrice > 0 && (
-              <div className="text-2xl font-extrabold text-sky-600 tabular-nums">
-                {formatARS(selectedProduct.retailPrice)}
-              </div>
-            )}
-
-            <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-1.5">
-              <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <Info className="w-3.5 h-3.5 text-sky-600" />
-                Descripción del Producto
-              </div>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-                {selectedProduct.description?.trim() ||
-                  'Producto disponible en el catálogo oficial de Torq Varela. Acercate al local para verlo en detalle.'}
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-    )
-  }
-    </div >
+    </div>
   );
 };
