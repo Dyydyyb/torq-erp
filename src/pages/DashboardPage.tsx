@@ -169,6 +169,7 @@ export const DashboardPage: React.FC = () => {
         label: string;
         sortKey: number;
         ventas: number;
+        cantidad: number;
         costos: number;
         ingresos: number;
         egresos: number;
@@ -207,13 +208,13 @@ export const DashboardPage: React.FC = () => {
       for (let i = chartPeriodCount - 1; i >= 0; i--) {
         const d = new Date(refEnd.getFullYear(), refEnd.getMonth() - i, 1);
         const b = getBucketKeyAndLabel(d);
-        map.set(b.key, { ...b, ventas: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
+        map.set(b.key, { ...b, ventas: 0, cantidad: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
       }
     } else if (chartGranularity === 'week') {
       for (let i = chartPeriodCount - 1; i >= 0; i--) {
         const d = new Date(refEnd.getFullYear(), refEnd.getMonth(), refEnd.getDate() - i * 7);
         const b = getBucketKeyAndLabel(d);
-        map.set(b.key, { ...b, ventas: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
+        map.set(b.key, { ...b, ventas: 0, cantidad: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
       }
     } else {
       const cursor = new Date(dateRange.start);
@@ -222,7 +223,7 @@ export const DashboardPage: React.FC = () => {
       while (cursor <= limit && guard < 35) {
         guard++;
         const b = getBucketKeyAndLabel(cursor);
-        map.set(b.key, { ...b, ventas: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
+        map.set(b.key, { ...b, ventas: 0, cantidad: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
         cursor.setDate(cursor.getDate() + 1);
       }
     }
@@ -235,6 +236,7 @@ export const DashboardPage: React.FC = () => {
       const entry = map.get(b.key);
       if (entry) {
         entry.ventas += o.total;
+        entry.cantidad += 1;
         entry.costos += o.totalCost;
       }
     }
@@ -258,11 +260,13 @@ export const DashboardPage: React.FC = () => {
     if (!percentMode) return raw;
 
     const totalVentas = raw.reduce((s, d) => s + d.ventas, 0);
+    const totalCantidad = raw.reduce((s, d) => s + d.cantidad, 0);
     const totalFlujo = raw.reduce((s, d) => s + d.ingresos + d.egresos, 0);
 
     return raw.map((d) => ({
       ...d,
       ventas: totalVentas > 0 ? Number(((d.ventas / totalVentas) * 100).toFixed(2)) : 0,
+      cantidad: totalCantidad > 0 ? Number(((d.cantidad / totalCantidad) * 100).toFixed(2)) : 0,
       ingresos: totalFlujo > 0 ? Number(((d.ingresos / totalFlujo) * 100).toFixed(2)) : 0,
       egresos: totalFlujo > 0 ? Number(((d.egresos / totalFlujo) * 100).toFixed(2)) : 0,
       balance: d.ventas > 0 ? Number(((d.balance / d.ventas) * 100).toFixed(2)) : 0,
@@ -636,7 +640,9 @@ export const DashboardPage: React.FC = () => {
               <p className="text-xs text-slate-400">
                 {percentMode
                   ? `Participación porcentual por ${chartGranularity === 'day' ? 'día' : chartGranularity === 'week' ? 'semana' : 'mes'}`
-                  : `Monto de venta ${chartGranularity === 'day' ? 'diario' : chartGranularity === 'week' ? 'semanal' : 'mensual'}`}
+                  : `Monto y cantidad de ventas ${chartGranularity === 'day' ? 'diario' : chartGranularity === 'week' ? 'semanal' : 'mensual'}${
+                      !percentMode ? ` · Total: ${dailySeries.reduce((s, d) => s + d.cantidad, 0)} ventas` : ''
+                    }`}
               </p>
             </div>
             <ChartSwitcher value={salesChartType} onChange={setSalesChartType} />
@@ -650,25 +656,55 @@ export const DashboardPage: React.FC = () => {
                   <BarChart data={dailySeries}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
                     <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={tooltipStyle} formatter={(v) => [formatMetricValue(Number(v)), 'Monto Venta']} />
-                    <Bar dataKey="ventas" name="Monto Venta" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
+                    <YAxis yAxisId="left" tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis yAxisId="right" orientation="right" allowDecimals={percentMode} tickFormatter={(v) => (percentMode ? `${v}%` : String(v))} tick={{ fill: '#8b5cf6', fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(v, name) =>
+                        name === 'Cantidad Ventas'
+                          ? [percentMode ? `${Number(v).toFixed(1)}%` : `${v} ventas`, 'Cantidad Ventas']
+                          : [formatMetricValue(Number(v)), 'Monto Venta']
+                      }
+                    />
+                    <Legend wrapperStyle={{ fontSize: '11px' }} />
+                    <Bar yAxisId="left" dataKey="ventas" name="Monto Venta" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
+                    <Bar yAxisId="right" dataKey="cantidad" name="Cantidad Ventas" fill="#8b5cf6" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 ) : salesChartType === 'line' ? (
                   <LineChart data={dailySeries}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
                     <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={tooltipStyle} formatter={(v) => [formatMetricValue(Number(v)), 'Monto Venta']} />
-                    <Line type="monotone" dataKey="ventas" name="Monto Venta" stroke="#0ea5e9" strokeWidth={2.5} dot={{ r: 3 }} />
+                    <YAxis yAxisId="left" tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis yAxisId="right" orientation="right" allowDecimals={percentMode} tickFormatter={(v) => (percentMode ? `${v}%` : String(v))} tick={{ fill: '#8b5cf6', fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(v, name) =>
+                        name === 'Cantidad Ventas'
+                          ? [percentMode ? `${Number(v).toFixed(1)}%` : `${v} ventas`, 'Cantidad Ventas']
+                          : [formatMetricValue(Number(v)), 'Monto Venta']
+                      }
+                    />
+                    <Legend wrapperStyle={{ fontSize: '11px' }} />
+                    <Line yAxisId="left" type="monotone" dataKey="ventas" name="Monto Venta" stroke="#0ea5e9" strokeWidth={2.5} dot={{ r: 3 }} />
+                    <Line yAxisId="right" type="monotone" dataKey="cantidad" name="Cantidad Ventas" stroke="#8b5cf6" strokeWidth={2.5} dot={{ r: 3 }} />
                   </LineChart>
                 ) : (
                   <AreaChart data={dailySeries}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
                     <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={tooltipStyle} formatter={(v) => [formatMetricValue(Number(v)), 'Monto Venta']} />
-                    <Area type="monotone" dataKey="ventas" name="Monto Venta" stroke="#0ea5e9" fill="#0ea5e9" fillOpacity={0.2} />
+                    <YAxis yAxisId="left" tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis yAxisId="right" orientation="right" allowDecimals={percentMode} tickFormatter={(v) => (percentMode ? `${v}%` : String(v))} tick={{ fill: '#8b5cf6', fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(v, name) =>
+                        name === 'Cantidad Ventas'
+                          ? [percentMode ? `${Number(v).toFixed(1)}%` : `${v} ventas`, 'Cantidad Ventas']
+                          : [formatMetricValue(Number(v)), 'Monto Venta']
+                      }
+                    />
+                    <Legend wrapperStyle={{ fontSize: '11px' }} />
+                    <Area yAxisId="left" type="monotone" dataKey="ventas" name="Monto Venta" stroke="#0ea5e9" fill="#0ea5e9" fillOpacity={0.2} />
+                    <Area yAxisId="right" type="monotone" dataKey="cantidad" name="Cantidad Ventas" stroke="#8b5cf6" fill="#8b5cf6" fillOpacity={0.15} />
                   </AreaChart>
                 )}
               </ResponsiveContainer>
