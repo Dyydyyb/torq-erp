@@ -104,6 +104,7 @@ interface ErpContextValue extends ErpState {
   completeSale: (input: CompleteSaleInput) => Promise<Order>;
   deleteOrder: (orderId: string) => void;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  updateOrder: (orderId: string, updates: { date?: string; total?: number }) => void;
   addProduct: (product: Omit<Product, 'id'>) => void;
   importProductsFromExcel: (
     rows: ExcelProductRow[],
@@ -681,6 +682,52 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
     if (supabase) {
       void supabase.from('orders').update({ status }).eq('id', orderId);
+    }
+  };
+
+  const updateOrder = (orderId: string, updates: { date?: string; total?: number }) => {
+    const dbOrderUpdates: Record<string, unknown> = {};
+    const dbTxUpdates: Record<string, unknown> = {};
+    if (updates.date !== undefined) {
+      dbOrderUpdates.date = updates.date;
+      dbTxUpdates.date = updates.date;
+    }
+    if (updates.total !== undefined) {
+      dbOrderUpdates.total = updates.total;
+      dbTxUpdates.amount = updates.total;
+    }
+
+    setState((prev) => ({
+      ...prev,
+      orders: sortByDateDesc(
+        prev.orders.map((o) => (o.id === orderId ? { ...o, ...updates } : o))
+      ),
+      transactions: sortByDateDesc(
+        prev.transactions.map((t) =>
+          t.orderId === orderId
+            ? {
+                ...t,
+                ...(updates.date !== undefined ? { date: updates.date } : {}),
+                ...(updates.total !== undefined ? { amount: updates.total } : {}),
+              }
+            : t
+        )
+      ),
+    }));
+
+    if (supabase && Object.keys(dbOrderUpdates).length > 0) {
+      void (async () => {
+        const { error: ordErr } = await supabase
+          .from('orders')
+          .update(dbOrderUpdates)
+          .eq('id', orderId);
+        if (ordErr) {
+          setSyncError(`No se pudo actualizar el pedido ${orderId}: ${ordErr.message}`);
+          return;
+        }
+        await supabase.from('finance_transactions').update(dbTxUpdates).eq('order_id', orderId);
+        setSyncError(null);
+      })();
     }
   };
 
@@ -1307,6 +1354,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         completeSale,
         deleteOrder,
         updateOrderStatus,
+        updateOrder,
         addProduct,
         importProductsFromExcel,
         updateProduct,

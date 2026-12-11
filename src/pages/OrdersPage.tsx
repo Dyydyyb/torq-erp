@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Search, Filter, Eye, Trash2, X, Calendar } from 'lucide-react';
+import { Search, Filter, Eye, Trash2, X, Calendar, Pencil } from 'lucide-react';
 import { useErp } from '../store/useErpStore';
 import { Modal } from '../components/Modal';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -7,14 +7,40 @@ import type { Order, OrderStatus } from '../types/erp';
 import { formatARS, formatDateTime } from '../utils/format';
 
 export const OrdersPage: React.FC = () => {
-  const { orders, updateOrderStatus, deleteOrder } = useErp();
+  const { orders, updateOrderStatus, updateOrder, deleteOrder } = useErp();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [editDateInput, setEditDateInput] = useState('');
+  const [editTotalInput, setEditTotalInput] = useState('');
   const [confirmDeleteOrder, setConfirmDeleteOrder] = useState<Order | null>(null);
+
+  const toDatetimeLocal = (iso: string) => {
+    const d = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+      d.getHours()
+    )}:${pad(d.getMinutes())}`;
+  };
+
+  const openEditOrder = (o: Order) => {
+    setEditingOrder(o);
+    setEditDateInput(toDatetimeLocal(o.date));
+    setEditTotalInput(String(o.total));
+  };
+
+  const handleSaveEditOrder = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder) return;
+    const nextDate = editDateInput ? new Date(editDateInput).toISOString() : editingOrder.date;
+    const nextTotal = Math.max(0, Math.round(Number(editTotalInput) || 0));
+    updateOrder(editingOrder.id, { date: nextDate, total: nextTotal });
+    setEditingOrder(null);
+  };
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -181,6 +207,15 @@ export const OrdersPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
+                        onClick={() => openEditOrder(o)}
+                        title="Editar fecha o valor"
+                        aria-label={`Editar pedido ${o.id}`}
+                        className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         aria-label={`Borrar pedido ${o.id} y restaurar stock`}
                         onClick={() => setConfirmDeleteOrder(o)}
                         title="Borrar pedido y restaurar stock"
@@ -282,6 +317,83 @@ export const OrdersPage: React.FC = () => {
       </Modal>
 
       {/* Modal: Confirmar Eliminación */}
+      {/* Modal: Editar Fecha / Valor del Pedido */}
+      <Modal
+        open={Boolean(editingOrder)}
+        onClose={() => setEditingOrder(null)}
+        titleId="order-edit-title"
+        maxWidthClass="max-w-sm"
+      >
+        {editingOrder && (
+          <form onSubmit={handleSaveEditOrder} className="space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h3 id="order-edit-title" className="text-base font-bold text-slate-900 dark:text-white">
+                  Editar Pedido {editingOrder.id}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Actualiza fecha y valor (también impacta en Finanzas)
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar edición"
+                onClick={() => setEditingOrder(null)}
+                className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label htmlFor="edit-order-date" className="font-semibold text-slate-600 dark:text-slate-300">
+                  Fecha y Hora
+                </label>
+                <input
+                  id="edit-order-date"
+                  type="datetime-local"
+                  required
+                  value={editDateInput}
+                  onChange={(e) => setEditDateInput(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-order-total" className="font-semibold text-slate-600 dark:text-slate-300">
+                  Valor Total ($)
+                </label>
+                <input
+                  id="edit-order-total"
+                  type="number"
+                  min="0"
+                  required
+                  value={editTotalInput}
+                  onChange={(e) => setEditTotalInput(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+              >
+                Guardar Cambios
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
       <ConfirmModal
         open={Boolean(confirmDeleteOrder)}
         title={`¿Borrar pedido ${confirmDeleteOrder?.id ?? ''}?`}
