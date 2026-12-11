@@ -41,6 +41,8 @@ export const PosPage: React.FC = () => {
   const [cashTendered, setCashTendered] = useState('');
   const [discountType, setDiscountType] = useState<'fixed' | 'percent'>('fixed');
   const [discountInput, setDiscountInput] = useState('');
+  const [surchargeType, setSurchargeType] = useState<'fixed' | 'percent'>('fixed');
+  const [surchargeInput, setSurchargeInput] = useState('');
   const [saleDateInput, setSaleDateInput] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [isSavingSale, setIsSavingSale] = useState(false);
@@ -128,7 +130,12 @@ export const PosPage: React.FC = () => {
     discountType === 'percent' ? Math.min(100, discountNumeric) : discountNumeric;
   const discountAmount =
     discountType === 'percent' ? (subtotal * effectiveDiscount) / 100 : effectiveDiscount;
-  const total = Math.max(0, Math.round(subtotal - discountAmount));
+
+  const surchargeNumeric = Math.max(0, Number(surchargeInput) || 0);
+  const surchargeAmount =
+    surchargeType === 'percent' ? (subtotal * surchargeNumeric) / 100 : surchargeNumeric;
+
+  const total = Math.max(0, Math.round(subtotal - discountAmount + surchargeAmount));
 
   const cashNumeric = Number(cashTendered) || 0;
   const changeAmount = cashNumeric > 0 ? cashNumeric - total : 0;
@@ -147,12 +154,15 @@ export const PosPage: React.FC = () => {
         paymentMethod,
         discountType,
         discountValue: effectiveDiscount,
+        surchargeType,
+        surchargeValue: surchargeNumeric,
         saleDate: saleDateInput ? new Date(saleDateInput).toISOString() : undefined,
       });
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
       setDiscountInput('');
+      setSurchargeInput('');
       setCashTendered('');
       setSaleDateInput('');
       setConfirmedOrder(order);
@@ -589,6 +599,52 @@ export const PosPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Incremento / Recargo Manual */}
+          <div className="space-y-2">
+            <label
+              htmlFor="pos-surcharge-input"
+              className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1"
+            >
+              <Plus className="w-3 h-3 text-emerald-500" />
+              Incremento / Recargo Manual (Opcional)
+            </label>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex bg-slate-100 dark:bg-slate-800 rounded-xl p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSurchargeType('fixed')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    surchargeType === 'fixed'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  $ Fijo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSurchargeType('percent')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    surchargeType === 'percent'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  % Porc.
+                </button>
+              </div>
+              <input
+                id="pos-surcharge-input"
+                type="number"
+                min="0"
+                value={surchargeInput}
+                onChange={(e) => setSurchargeInput(e.target.value)}
+                placeholder={surchargeType === 'fixed' ? '$ 0' : '0 %'}
+                className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white tabular-nums"
+              />
+            </div>
+          </div>
+
           {/* Totals & Confirm */}
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 tabular-nums">
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
@@ -599,6 +655,12 @@ export const PosPage: React.FC = () => {
               <div className="flex items-center justify-between text-xs text-rose-500">
                 <span>Descuento:</span>
                 <span>-{formatARS(discountAmount)}</span>
+              </div>
+            )}
+            {surchargeAmount > 0 && (
+              <div className="flex items-center justify-between text-xs text-emerald-600 dark:text-emerald-400">
+                <span>Incremento:</span>
+                <span>+{formatARS(surchargeAmount)}</span>
               </div>
             )}
             <div className="flex items-center justify-between text-base font-extrabold text-slate-900 dark:text-white">

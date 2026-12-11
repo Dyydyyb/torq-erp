@@ -190,16 +190,14 @@ export const CatalogWebsitePage: React.FC = () => {
         {HERO_SLIDES.map((slide, idx) => (
           <div
             key={slide.id}
-            className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${
-              idx === slideIdx ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
-            }`}
+            className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${idx === slideIdx ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+              }`}
           >
             <img
               src={slide.image}
               alt={slide.title}
-              className={`w-full h-full object-cover transition-transform duration-[6000ms] ease-out ${
-                idx === slideIdx ? 'scale-105' : 'scale-100'
-              }`}
+              className={`w-full h-full object-cover transition-transform duration-[6000ms] ease-out ${idx === slideIdx ? 'scale-105' : 'scale-100'
+                }`}
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#0b1120]/90 via-[#0b1120]/45 to-transparent" />
           </div>
@@ -255,9 +253,8 @@ export const CatalogWebsitePage: React.FC = () => {
               type="button"
               aria-label={`Ir a slide ${idx + 1}`}
               onClick={() => setSlideIdx(idx)}
-              className={`h-2 rounded-full transition-all cursor-pointer ${
-                idx === slideIdx ? 'w-8 bg-sky-400' : 'w-2 bg-white/50 hover:bg-white/80'
-              }`}
+              className={`h-2 rounded-full transition-all cursor-pointer ${idx === slideIdx ? 'w-8 bg-sky-400' : 'w-2 bg-white/50 hover:bg-white/80'
+                }`}
             />
           ))}
         </div>
@@ -305,16 +302,14 @@ export const CatalogWebsitePage: React.FC = () => {
                 setSelectedCat('all');
                 document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
               }}
-              className={`snap-start shrink-0 w-32 sm:w-36 p-4 rounded-2xl border flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer ${
-                selectedCat === 'all'
-                  ? 'bg-[#0b1120] text-white border-[#0b1120] shadow-md'
-                  : 'bg-slate-50 hover:bg-white text-slate-800 border-slate-200 hover:border-sky-300'
-              }`}
+              className={`snap-start shrink-0 w-32 sm:w-36 p-4 rounded-2xl border flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer ${selectedCat === 'all'
+                ? 'bg-[#0b1120] text-white border-[#0b1120] shadow-md'
+                : 'bg-slate-50 hover:bg-white text-slate-800 border-slate-200 hover:border-sky-300'
+                }`}
             >
               <div
-                className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
-                  selectedCat === 'all' ? 'bg-sky-500/20 text-sky-400' : 'bg-white text-sky-600 shadow-xs'
-                }`}
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center ${selectedCat === 'all' ? 'bg-sky-500/20 text-sky-400' : 'bg-white text-sky-600 shadow-xs'
+                  }`}
               >
                 <Sparkles className="w-6 h-6" />
               </div>
@@ -331,16 +326,14 @@ export const CatalogWebsitePage: React.FC = () => {
                     setSelectedCat(c.id);
                     document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' });
                   }}
-                  className={`snap-start shrink-0 w-32 sm:w-36 p-4 rounded-2xl border flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer ${
-                    active
-                      ? 'bg-[#0b1120] text-white border-[#0b1120] shadow-md'
-                      : 'bg-slate-50 hover:bg-white text-slate-800 border-slate-200 hover:border-sky-300'
-                  }`}
+                  className={`snap-start shrink-0 w-32 sm:w-36 p-4 rounded-2xl border flex flex-col items-center justify-center gap-2.5 transition-all cursor-pointer ${active
+                    ? 'bg-[#0b1120] text-white border-[#0b1120] shadow-md'
+                    : 'bg-slate-50 hover:bg-white text-slate-800 border-slate-200 hover:border-sky-300'
+                    }`}
                 >
                   <div
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
-                      active ? 'bg-sky-500/20 text-sky-400' : 'bg-white text-sky-600 shadow-xs'
-                    }`}
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center ${active ? 'bg-sky-500/20 text-sky-400' : 'bg-white text-sky-600 shadow-xs'
+                      }`}
                   >
                     <CategoryVectorIcon icon={c.icon} className="w-6 h-6" />
                   </div>
@@ -388,11 +381,10 @@ export const CatalogWebsitePage: React.FC = () => {
           <button
             type="button"
             onClick={() => setSelectedCat('all')}
-            className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-              selectedCat === 'all'
-                ? 'bg-[#0b1120] text-white shadow-sm'
-                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-            }`}
+            className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${selectedCat === 'all'
+              ? 'bg-[#0b1120] text-white shadow-sm'
+              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+              }`}
           >
             Todos ({products.length})
           </button>
@@ -401,11 +393,10 @@ export const CatalogWebsitePage: React.FC = () => {
               key={c.id}
               type="button"
               onClick={() => setSelectedCat(c.id)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                selectedCat === c.id
-                  ? 'bg-[#0b1120] text-white shadow-sm'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${selectedCat === c.id
+                ? 'bg-[#0b1120] text-white shadow-sm'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                }`}
             >
               <span>
                 <CategoryVectorIcon icon={c.icon} className="w-3.5 h-3.5" />
@@ -434,302 +425,301 @@ export const CatalogWebsitePage: React.FC = () => {
           <>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
               {visibleProducts.map((p, idx) => {
-              const imgUrl = normalizeImageUrl(p.imageUrl);
-              const cat = categoryMap.get(p.categoryId);
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setSelectedProduct(p)}
-                  style={{ animationDelay: `${Math.min(idx * 35, 350)}ms` }}
-                  className="group text-left bg-white rounded-2xl border border-slate-200/90 hover:border-sky-300 shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col animate-torq-fade-up cursor-pointer"
-                >
-                  {/* Imagen del Producto */}
-                  <div className="relative aspect-square w-full bg-slate-50 overflow-hidden flex items-center justify-center">
-                    {imgUrl ? (
-                      <img
-                        src={imgUrl}
-                        alt={p.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center justify-center text-slate-300 p-4 text-center">
-                        <Package className="w-10 h-10 mb-1.5 text-slate-300 group-hover:text-sky-400 transition-colors" />
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          {p.brand}
-                        </span>
-                      </div>
-                    )}
-                    {cat && (
-                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold text-slate-700 shadow-xs">
-                        <CategoryVectorIcon icon={cat.icon} className="w-3 h-3 text-sky-600" />
-                        {cat.name}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Info */}
-                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2">
-                    <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {p.brand} · #{p.code}
-                      </div>
-                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 mt-0.5 line-clamp-2 group-hover:text-sky-600 transition-colors">
-                        {p.name}
-                      </h3>
-                    </div>
-
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
-                      {p.retailPrice > 0 ? (
-                        <span className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums">
-                          {formatARS(p.retailPrice)}
-                        </span>
+                const imgUrl = normalizeImageUrl(p.imageUrl);
+                const cat = categoryMap.get(p.categoryId);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSelectedProduct(p)}
+                    style={{ animationDelay: `${Math.min(idx * 35, 350)}ms` }}
+                    className="group text-left bg-white rounded-2xl border border-slate-200/90 hover:border-sky-300 shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col animate-torq-fade-up cursor-pointer"
+                  >
+                    {/* Imagen del Producto */}
+                    <div className="relative aspect-square w-full bg-slate-50 overflow-hidden flex items-center justify-center">
+                      {imgUrl ? (
+                        <img
+                          src={imgUrl}
+                          alt={p.name}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
                       ) : (
-                        <span className="text-[11px] font-bold text-sky-600">
-                          Ver ficha
+                        <div className="flex flex-col items-center justify-center text-slate-300 p-4 text-center">
+                          <Package className="w-10 h-10 mb-1.5 text-slate-300 group-hover:text-sky-400 transition-colors" />
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            {p.brand}
+                          </span>
+                        </div>
+                      )}
+                      {cat && (
+                        <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold text-slate-700 shadow-xs">
+                          <CategoryVectorIcon icon={cat.icon} className="w-3 h-3 text-sky-600" />
+                          {cat.name}
                         </span>
                       )}
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          p.stock > 0
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {p.stock > 0 ? 'Disponible' : 'Sin stock'}
-                      </span>
                     </div>
+
+                    {/* Info */ }
+                <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {p.brand} · #{p.code}
+                    </div>
+                    <h3 className="text-xs sm:text-sm font-bold text-slate-900 mt-0.5 line-clamp-2 group-hover:text-sky-600 transition-colors">
+                      {p.name}
+                    </h3>
                   </div>
-                </button>
-              );
-            })}
-            </div>
 
-            {visibleCount < filteredProducts.length && (
-              <div className="pt-4 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setVisibleCount((prev) => prev + 24)}
-                  className="px-6 py-3 rounded-2xl bg-[#0b1120] hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-md transition-all cursor-pointer"
-                >
-                  Ver más productos ({Math.min(24, filteredProducts.length - visibleCount)} más · quedan{' '}
-                  {filteredProducts.length - visibleCount})
-                </button>
-              </div>
-            )}
-          </>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
+                    {p.retailPrice > 0 ? (
+                      <span className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums">
+                        {formatARS(p.retailPrice)}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-bold text-sky-600">
+                        Ver ficha
+                      </span>
+                    )}
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${p.stock > 0
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-slate-100 text-slate-500'
+                        }`}
+                    >
+                      {p.stock > 0 ? 'Disponible' : 'Sin stock'}
+                    </span>
+                  </div>
+                </div>
+                  </button>
+            );
+              })}
+          </div>
+
+        {visibleCount < filteredProducts.length && (
+          <div className="pt-4 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + 24)}
+              className="px-6 py-3 rounded-2xl bg-[#0b1120] hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-md transition-all cursor-pointer"
+            >
+              Ver más productos ({Math.min(24, filteredProducts.length - visibleCount)} más · quedan{' '}
+              {filteredProducts.length - visibleCount})
+            </button>
+          </div>
         )}
-      </main>
+      </>
+        )}
+    </main>
 
-      {/* FOOTER (ERP Dark Palette + Logo con Gorro Navideño + Instagram + Google Maps) */}
-      <footer className="bg-[#0b1120] text-slate-300 border-t border-slate-800/80 mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-5 space-y-4">
-            <div className="flex items-center gap-3 pt-1">
-              <SantaHatLogo size="md" />
-              <div>
-                <div className="font-extrabold tracking-tight text-white text-lg leading-none">
-                  TORQ <span className="text-sky-400">VARELA</span>
-                </div>
-                <div className="text-xs text-slate-400 mt-1">
-                  Tecnología & Accesorios · Florencio Varela
-                </div>
-              </div>
+      {/* FOOTER (ERP Dark Palette + Logo con Gorro Navideño + Instagram + Google Maps) */ }
+  <footer className="bg-[#0b1120] text-slate-300 border-t border-slate-800/80 mt-12">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+      <div className="lg:col-span-5 space-y-4">
+        <div className="flex items-center gap-3 pt-1">
+          <SantaHatLogo size="md" />
+          <div>
+            <div className="font-extrabold tracking-tight text-white text-lg leading-none">
+              TORQ <span className="text-sky-400">VARELA</span>
             </div>
-
-            <p className="text-xs text-slate-400 leading-relaxed max-w-md">
-              Catálogo oficial de productos. Visitá nuestro local en Florencio Varela para conocer las novedades de estas Fiestas.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <a
-                href="https://www.instagram.com/torq.ba/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 transition"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 text-pink-400">
-                  <rect x="2" y="2" width="20" height="20" rx="5" />
-                  <circle cx="12" cy="12" r="4" />
-                  <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-                </svg>
-                @torq.ba
-              </a>
-              <a
-                href={MAPS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 text-xs font-bold border border-sky-500/30 transition"
-              >
-                <MapPin className="w-4 h-4 text-sky-400" />
-                Abrir ubicación en Google Maps
-              </a>
-            </div>
-          </div>
-
-          {/* Ubicación Google Maps Embed */}
-          <div className="lg:col-span-7">
-            <div className="rounded-3xl overflow-hidden border border-slate-800 shadow-xl bg-slate-900 h-56 sm:h-64">
-              <iframe
-                title="Ubicación Torq Varela"
-                src="https://maps.google.com/maps?q=-34.7903857,-58.280377&z=17&output=embed"
-                className="w-full h-full border-0"
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-              />
+            <div className="text-xs text-slate-400 mt-1">
+              Tecnología & Accesorios · Florencio Varela
             </div>
           </div>
         </div>
 
-        <div className="border-t border-slate-800/80 py-4 text-center text-[11px] text-slate-500">
-          © {new Date().getFullYear()} Torq Varela · Catálogo Web
-        </div>
-      </footer>
+        <p className="text-xs text-slate-400 leading-relaxed max-w-md">
+          Catálogo oficial de productos. Visitá nuestro local en Florencio Varela para conocer las novedades de estas Fiestas.
+        </p>
 
-      {/* MODAL: FICHA DEL PRODUCTO (Solo lectura / catálogo, sin compra ni contacto) */}
-      {selectedProduct && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-          onClick={() => setSelectedProduct(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white text-slate-900 rounded-3xl border border-slate-200 w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl animate-torq-scale-in"
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <a
+            href="https://www.instagram.com/torq.ba/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 transition"
           >
-            {(() => {
-              const rawList =
-                selectedProduct.images && selectedProduct.images.length > 0
-                  ? selectedProduct.images
-                  : selectedProduct.imageUrl
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 text-pink-400">
+              <rect x="2" y="2" width="20" height="20" rx="5" />
+              <circle cx="12" cy="12" r="4" />
+              <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+            </svg>
+            @torq.ba
+          </a>
+          <a
+            href={MAPS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 text-xs font-bold border border-sky-500/30 transition"
+          >
+            <MapPin className="w-4 h-4 text-sky-400" />
+            Abrir ubicación en Google Maps
+          </a>
+        </div>
+      </div>
+
+      {/* Ubicación Google Maps Embed */}
+      <div className="lg:col-span-7">
+        <div className="rounded-3xl overflow-hidden border border-slate-800 shadow-xl bg-slate-900 h-56 sm:h-64">
+          <iframe
+            title="Ubicación Torq Varela"
+            src="https://maps.google.com/maps?q=-34.7903857,-58.280377&z=17&output=embed"
+            className="w-full h-full border-0"
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+          />
+        </div>
+      </div>
+    </div>
+
+    <div className="border-t border-slate-800/80 py-4 text-center text-[11px] text-slate-500">
+      © {new Date().getFullYear()} Torq Varela · Catálogo Web
+    </div>
+  </footer>
+
+  {/* MODAL: FICHA DEL PRODUCTO (Solo lectura / catálogo, sin compra ni contacto) */ }
+  {
+    selectedProduct && (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+        onClick={() => setSelectedProduct(null)}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="bg-white text-slate-900 rounded-3xl border border-slate-200 w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl animate-torq-scale-in"
+        >
+          {(() => {
+            const rawList =
+              selectedProduct.images && selectedProduct.images.length > 0
+                ? selectedProduct.images
+                : selectedProduct.imageUrl
                   ? [selectedProduct.imageUrl]
                   : [];
-              const modalImages = rawList
-                .map((u) => normalizeImageUrl(u))
-                .filter((u): u is string => Boolean(u));
-              const currentImg = modalImages[activeModalImgIdx] ?? modalImages[0];
+            const modalImages = rawList
+              .map((u) => normalizeImageUrl(u))
+              .filter((u): u is string => Boolean(u));
+            const currentImg = modalImages[activeModalImgIdx] ?? modalImages[0];
 
-              return (
-                <>
-                  <div className="relative aspect-video sm:aspect-[16/10] w-full bg-slate-100 flex items-center justify-center overflow-hidden">
-                    {currentImg ? (
-                      <img
-                        src={currentImg}
-                        alt={selectedProduct.name}
-                        className="w-full h-full object-contain bg-white"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center justify-center text-slate-400 p-8">
-                        <Package className="w-14 h-14 text-slate-300 mb-2" />
-                        <span className="text-xs font-bold uppercase tracking-wider">
-                          {selectedProduct.brand}
-                        </span>
-                      </div>
-                    )}
-                    {modalImages.length > 1 && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setActiveModalImgIdx(
-                              (prev) => (prev - 1 + modalImages.length) % modalImages.length
-                            )
-                          }
-                          aria-label="Imagen anterior"
-                          className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
-                        >
-                          <ChevronLeft className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setActiveModalImgIdx((prev) => (prev + 1) % modalImages.length)
-                          }
-                          aria-label="Imagen siguiente"
-                          className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
-                        >
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedProduct(null)}
-                      aria-label="Cerrar ficha"
-                      className="absolute top-3 right-3 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {modalImages.length > 1 && (
-                    <div className="flex items-center gap-2 px-6 pt-3 overflow-x-auto">
-                      {modalImages.map((img, i) => (
-                        <button
-                          key={img + i}
-                          type="button"
-                          onClick={() => setActiveModalImgIdx(i)}
-                          className={`w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer transition ${
-                            i === activeModalImgIdx
-                              ? 'border-sky-500 ring-2 ring-sky-500/20'
-                              : 'border-slate-200 opacity-70 hover:opacity-100'
-                          }`}
-                        >
-                          <img src={img} alt={`Miniatura ${i + 1}`} className="w-full h-full object-cover" />
-                        </button>
-                      ))}
+            return (
+              <>
+                <div className="relative aspect-video sm:aspect-[16/10] w-full bg-slate-100 flex items-center justify-center overflow-hidden">
+                  {currentImg ? (
+                    <img
+                      src={currentImg}
+                      alt={selectedProduct.name}
+                      className="w-full h-full object-contain bg-white"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center text-slate-400 p-8">
+                      <Package className="w-14 h-14 text-slate-300 mb-2" />
+                      <span className="text-xs font-bold uppercase tracking-wider">
+                        {selectedProduct.brand}
+                      </span>
                     </div>
                   )}
-                </>
-              );
-            })()}
-
-            <div className="p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
-                    <Tag className="w-3 h-3 text-sky-600" />
-                    {categoryMap.get(selectedProduct.categoryId)?.name ?? 'General'}
-                  </span>
-                  <span className="text-[11px] font-bold text-slate-400">
-                    SKU #{selectedProduct.code} · {selectedProduct.brand}
-                  </span>
+                  {modalImages.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveModalImgIdx(
+                            (prev) => (prev - 1 + modalImages.length) % modalImages.length
+                          )
+                        }
+                        aria-label="Imagen anterior"
+                        className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveModalImgIdx((prev) => (prev + 1) % modalImages.length)
+                        }
+                        aria-label="Imagen siguiente"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProduct(null)}
+                    aria-label="Cerrar ficha"
+                    className="absolute top-3 right-3 p-2 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <span
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                    selectedProduct.stock > 0
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : 'bg-slate-100 text-slate-500'
-                  }`}
-                >
-                  {selectedProduct.stock > 0 ? 'Disponible en local' : 'Sin stock actual'}
+
+                {modalImages.length > 1 && (
+                  <div className="flex items-center gap-2 px-6 pt-3 overflow-x-auto">
+                    {modalImages.map((img, i) => (
+                      <button
+                        key={img + i}
+                        type="button"
+                        onClick={() => setActiveModalImgIdx(i)}
+                        className={`w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer transition ${i === activeModalImgIdx
+                          ? 'border-sky-500 ring-2 ring-sky-500/20'
+                          : 'border-slate-200 opacity-70 hover:opacity-100'
+                          }`}
+                      >
+                        <img src={img} alt={`Miniatura ${i + 1}`} className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+
+          <div className="p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
+                  <Tag className="w-3 h-3 text-sky-600" />
+                  {categoryMap.get(selectedProduct.categoryId)?.name ?? 'General'}
+                </span>
+                <span className="text-[11px] font-bold text-slate-400">
+                  SKU #{selectedProduct.code} · {selectedProduct.brand}
                 </span>
               </div>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${selectedProduct.stock > 0
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-slate-100 text-slate-500'
+                  }`}
+              >
+                {selectedProduct.stock > 0 ? 'Disponible en local' : 'Sin stock actual'}
+              </span>
+            </div>
 
-              <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight">
-                {selectedProduct.name}
-              </h3>
+            <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight">
+              {selectedProduct.name}
+            </h3>
 
-              {selectedProduct.retailPrice > 0 && (
-                <div className="text-2xl font-extrabold text-sky-600 tabular-nums">
-                  {formatARS(selectedProduct.retailPrice)}
-                </div>
-              )}
-
-              <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-1.5">
-                <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                  <Info className="w-3.5 h-3.5 text-sky-600" />
-                  Descripción del Producto
-                </div>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-                  {selectedProduct.description?.trim() ||
-                    'Producto disponible en el catálogo oficial de Torq Varela. Acercate al local para verlo en detalle.'}
-                </p>
+            {selectedProduct.retailPrice > 0 && (
+              <div className="text-2xl font-extrabold text-sky-600 tabular-nums">
+                {formatARS(selectedProduct.retailPrice)}
               </div>
+            )}
+
+            <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-1.5">
+              <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5 text-sky-600" />
+                Descripción del Producto
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                {selectedProduct.description?.trim() ||
+                  'Producto disponible en el catálogo oficial de Torq Varela. Acercate al local para verlo en detalle.'}
+              </p>
             </div>
           </div>
         </div>
-      )}
-    </div>
+      </div>
+    )
+  }
+    </div >
   );
 };

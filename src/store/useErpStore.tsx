@@ -85,6 +85,8 @@ interface CompleteSaleInput {
   paymentMethod: PaymentMethod;
   discountType: 'fixed' | 'percent';
   discountValue: number;
+  surchargeType?: 'fixed' | 'percent';
+  surchargeValue?: number;
   saleDate?: string;
 }
 
@@ -502,7 +504,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       input.discountType === 'percent'
         ? (subtotal * Math.min(100, Math.max(0, input.discountValue))) / 100
         : Math.max(0, input.discountValue);
-    const total = Math.max(0, Math.round(subtotal - discountAmount));
+    const surchargeVal = Math.max(0, input.surchargeValue ?? 0);
+    const surchargeAmount =
+      input.surchargeType === 'percent' ? (subtotal * surchargeVal) / 100 : surchargeVal;
+    const total = Math.max(0, Math.round(subtotal - discountAmount + surchargeAmount));
 
     const customerName = input.customerName.trim() || 'Cliente Mostrador';
     const newOrder: Order = {
@@ -530,7 +535,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       description: `Venta POS ${orderId}`,
       category: input.priceTier === 'Mayorista' ? 'Ventas Mayoristas' : 'Ventas POS',
       amount: total,
-      notes: `${input.paymentMethod} - ${customerName}`,
+      notes: `${input.paymentMethod} - ${customerName}${
+        surchargeAmount > 0 ? ` · Incremento +$${Math.round(surchargeAmount)}` : ''
+      }`,
       orderId,
     };
 
