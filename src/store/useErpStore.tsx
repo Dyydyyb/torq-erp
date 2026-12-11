@@ -592,7 +592,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       const updatedQueue = [pendingRecord, ...loadPendingSales()];
       savePendingSales(updatedQueue);
-      setPendingSalesCount(updatedQueue.length);
 
       try {
         await syncOnePendingSale(pendingRecord);
@@ -601,6 +600,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPendingSalesCount(remaining.length);
         setSyncError(null);
       } catch (err) {
+        setPendingSalesCount(loadPendingSales().length);
         const msg =
           err instanceof Error ? err.message : 'No se pudo sincronizar la venta con Supabase';
         setSyncError(
@@ -724,16 +724,28 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           min_stock: newProduct.minStock,
           image_url: newProduct.imageUrl ?? null,
         };
-        const { error: insErr } = await supabase.from('products').insert({
-          ...baseInsert,
-          images: newProduct.images ?? (newProduct.imageUrl ? [newProduct.imageUrl] : []),
-          description: newProduct.description ?? null,
-        });
-        if (insErr && (insErr.message?.includes('description') || insErr.message?.includes('images'))) {
-          await supabase.from('products').insert(baseInsert);
+        let prodInsertError = (
+          await supabase.from('products').insert({
+            ...baseInsert,
+            images: newProduct.images ?? (newProduct.imageUrl ? [newProduct.imageUrl] : []),
+            description: newProduct.description ?? null,
+          })
+        ).error;
+        if (
+          prodInsertError &&
+          (prodInsertError.message?.includes('description') || prodInsertError.message?.includes('images'))
+        ) {
+          prodInsertError = (await supabase.from('products').insert(baseInsert)).error;
         }
+        if (prodInsertError) {
+          setSyncError(
+            `No se pudo guardar "${newProduct.name}" en Supabase: ${prodInsertError.message}`
+          );
+          return;
+        }
+        setSyncError(null);
         if (initialMov) {
-          await supabase.from('stock_movements').insert({
+          const { error: movErr } = await supabase.from('stock_movements').insert({
             id: initialMov.id,
             date: initialMov.date,
             product_id: initialMov.productId,
@@ -744,6 +756,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             resulting_stock: initialMov.resultingStock,
             reference: initialMov.reference,
           });
+          if (movErr) {
+            setSyncError(`Producto creado, pero falló el movimiento inicial: ${movErr.message}`);
+          }
         }
       })();
     }
