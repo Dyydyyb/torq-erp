@@ -51,6 +51,21 @@
   animation: torqScaleIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes torqMarquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-torq-marquee {
+  display: flex;
+  width: max-content;
+  animation: torqMarquee 14s linear infinite;
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
