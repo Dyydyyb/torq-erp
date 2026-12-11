@@ -836,7 +836,7 @@ export const InventoryPage: React.FC = () => {
                 {categories.length === 0 && <option value="">Sin categorías</option>}
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.icon} {c.name}
+                    {c.name}
                   </option>
                 ))}
               </select>

@@ -21,6 +21,7 @@ import { useErp } from '../store/useErpStore';
 import { Modal } from '../components/Modal';
 import type { Order, PaymentMethod, PriceTier, Product } from '../types/erp';
 import { formatARS, formatDateTime, toInputDate } from '../utils/format';
+import { CategoryVectorIcon } from '../utils/categoryIcons';
 
 interface CartItem {
   product: Product;
@@ -261,7 +262,7 @@ export const PosPage: React.FC = () => {
                       : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <span>{cat.icon}</span>
+                  <CategoryVectorIcon icon={cat.icon} className="w-3.5 h-3.5" />
                   <span>{cat.name}</span>
                   {cat.favorite && <Star className="w-3 h-3 text-amber-400 fill-amber-400" />}
                 </button>
@@ -299,7 +300,10 @@ export const PosPage: React.FC = () => {
                           className="h-full w-full object-contain rounded-xl p-1"
                         />
                       ) : (
-                        <span>{cat?.icon ?? '📦'}</span>
+                        <CategoryVectorIcon
+                          icon={cat?.icon}
+                          className="w-9 h-9 text-sky-500 dark:text-sky-400"
+                        />
                       )}
                     </div>
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">

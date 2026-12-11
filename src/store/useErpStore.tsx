@@ -1193,13 +1193,20 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       categories: [...prev.categories, newCat],
     }));
     if (supabase) {
-      void supabase.from('categories').insert({
-        id: newCat.id,
-        name: newCat.name,
-        slug: newCat.slug,
-        icon: newCat.icon,
-        favorite: newCat.favorite,
-      });
+      void (async () => {
+        const { error } = await supabase.from('categories').insert({
+          id: newCat.id,
+          name: newCat.name,
+          slug: newCat.slug,
+          icon: newCat.icon,
+          favorite: newCat.favorite,
+        });
+        if (error) {
+          setSyncError(`No se pudo guardar la categoría "${newCat.name}": ${error.message}`);
+        } else {
+          setSyncError(null);
+        }
+      })();
     }
   };
 
@@ -1213,10 +1220,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ),
     }));
     if (supabase) {
-      void supabase
-        .from('categories')
-        .update({ name: updatedName, slug: updatedSlug, icon })
-        .eq('id', id);
+      void (async () => {
+        const { error } = await supabase
+          .from('categories')
+          .update({ name: updatedName, slug: updatedSlug, icon })
+          .eq('id', id);
+        if (error) {
+          setSyncError(`No se pudo actualizar la categoría "${updatedName}": ${error.message}`);
+        }
+      })();
     }
   };
 
