@@ -2,6 +2,7 @@ export type ModuleKey =
   | 'dashboard'
   | 'pos'
   | 'orders'
+  | 'web-orders'
   | 'inventory'
   | 'stock-history'
   | 'finance'

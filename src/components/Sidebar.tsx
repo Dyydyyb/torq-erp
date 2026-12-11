@@ -15,6 +15,7 @@ import {
   X,
   Database,
   LogOut,
+  Globe,
 } from 'lucide-react';
 import type { ModuleKey } from '../types/erp';
 import { useErp } from '../store/useErpStore';
@@ -29,6 +30,7 @@ const NAV_ITEMS: { key: ModuleKey; label: string; icon: React.FC<{ className?: s
   { key: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
   { key: 'pos', label: 'Punto de Venta', icon: ShoppingCart },
   { key: 'orders', label: 'Pedidos', icon: Package },
+  { key: 'web-orders', label: 'Pedidos Web', icon: Globe },
   { key: 'inventory', label: 'Inventario', icon: Boxes },
   { key: 'stock-history', label: 'Historial Stock', icon: History },
   { key: 'finance', label: 'Finanzas', icon: DollarSign },

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Search, Filter, Eye, Trash2, X } from 'lucide-react';
+import { Search, Filter, Eye, Trash2, X, Calendar } from 'lucide-react';
 import { useErp } from '../store/useErpStore';
 import { Modal } from '../components/Modal';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -11,6 +11,8 @@ export const OrdersPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [confirmDeleteOrder, setConfirmDeleteOrder] = useState<Order | null>(null);
 
@@ -19,6 +21,14 @@ export const OrdersPage: React.FC = () => {
     return orders
       .filter((o) => {
         if (statusFilter !== 'all' && o.status !== statusFilter) return false;
+        if (dateFrom || dateTo) {
+          const d = new Date(o.date);
+          const localIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+            d.getDate()
+          ).padStart(2, '0')}`;
+          if (dateFrom && localIso < dateFrom) return false;
+          if (dateTo && localIso > dateTo) return false;
+        }
         if (!q) return true;
         return (
           o.id.toLowerCase().includes(q) ||
@@ -30,7 +40,7 @@ export const OrdersPage: React.FC = () => {
         );
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [orders, search, statusFilter]);
+  }, [orders, search, statusFilter, dateFrom, dateTo]);
 
   return (
     <div className="space-y-6">
@@ -44,8 +54,8 @@ export const OrdersPage: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-        <div className="relative flex-1">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -55,6 +65,36 @@ export const OrdersPage: React.FC = () => {
             placeholder="Buscar por orden, cliente, teléfono o código de producto..."
             className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder-slate-400"
           />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+          <input
+            type="date"
+            aria-label="Fecha desde"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+          />
+          <span className="text-xs text-slate-400">→</span>
+          <input
+            type="date"
+            aria-label="Fecha hasta"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+          />
+          {(dateFrom || dateTo) && (
+            <button
+              type="button"
+              onClick={() => {
+                setDateFrom('');
+                setDateTo('');
+              }}
+              className="px-2.5 py-2 rounded-xl text-xs font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-500/10 cursor-pointer"
+            >
+              Limpiar
+            </button>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Filter className="w-4 h-4 text-slate-400 shrink-0" />

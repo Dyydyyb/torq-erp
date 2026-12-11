@@ -81,7 +81,7 @@ const ChartSwitcher: React.FC<{ value: ChartKind; onChange: (v: ChartKind) => vo
 );
 
 export const DashboardPage: React.FC = () => {
-  const { orders, transactions, darkMode } = useErp();
+  const { orders, transactions, products, categories, darkMode } = useErp();
   const [period, setPeriod] = useState<PeriodMode>('mensual');
   const [percentMode, setPercentMode] = useState(false);
 
@@ -94,6 +94,7 @@ export const DashboardPage: React.FC = () => {
   const [inOutChartType, setInOutChartType] = useState<ChartKind>('bar');
   const [topChartType, setTopChartType] = useState<ChartKind>('bar');
   const [balanceChartType, setBalanceChartType] = useState<ChartKind>('line');
+  const [catChartType, setCatChartType] = useState<ChartKind>('bar');
 
   const dateRange = useMemo(() => {
     const end = new Date();
@@ -256,6 +257,35 @@ export const DashboardPage: React.FC = () => {
       unidades: totalUnits > 0 ? Number(((i.unidades / totalUnits) * 100).toFixed(2)) : 0,
     }));
   }, [filteredOrders, percentMode]);
+
+  const topCategories = useMemo(() => {
+    const prodCatMap = new Map<string, string>();
+    products.forEach((p) => prodCatMap.set(p.id, p.categoryId));
+    const catNameMap = new Map<string, string>();
+    categories.forEach((c) => catNameMap.set(c.id, c.name));
+
+    const counts = new Map<string, { name: string; unidades: number; monto: number }>();
+    for (const o of filteredOrders) {
+      for (const item of o.items) {
+        const catId = prodCatMap.get(item.productId) ?? '';
+        const catName = catNameMap.get(catId) ?? 'Sin categoría';
+        const prev = counts.get(catName) ?? { name: catName, unidades: 0, monto: 0 };
+        prev.unidades += item.quantity;
+        prev.monto += item.subtotal;
+        counts.set(catName, prev);
+      }
+    }
+    const list = Array.from(counts.values())
+      .sort((a, b) => b.unidades - a.unidades)
+      .slice(0, 10);
+
+    if (!percentMode) return list;
+    const totalUnits = list.reduce((s, i) => s + i.unidades, 0);
+    return list.map((i) => ({
+      ...i,
+      unidades: totalUnits > 0 ? Number(((i.unidades / totalUnits) * 100).toFixed(2)) : 0,
+    }));
+  }, [filteredOrders, products, categories, percentMode]);
 
   // Pie / Donut datasets
   const salesPieData = useMemo(
@@ -738,6 +768,91 @@ export const DashboardPage: React.FC = () => {
                     <YAxis tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
                     <Tooltip contentStyle={tooltipStyle} formatter={(v) => formatMetricValue(Number(v))} />
                     <Area type="monotone" dataKey="balance" name="Balance Neto" stroke="#10b981" fill="#10b981" fillOpacity={0.2} />
+                  </AreaChart>
+                )}
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* Chart 5: Categorías Más Vendidas */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs lg:col-span-2">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Categorías Más Vendidas {percentMode && '(%)'}
+              </h2>
+              <p className="text-xs text-slate-400">
+                {percentMode
+                  ? 'Participación porcentual por categoría'
+                  : 'Unidades vendidas por categoría en el período seleccionado'}
+              </p>
+            </div>
+            <ChartSwitcher value={catChartType} onChange={setCatChartType} />
+          </div>
+          <div className="h-64">
+            {topCategories.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                Sin ventas de categorías registradas en este período.
+              </div>
+            ) : catChartType === 'donut' || catChartType === 'pie' ? (
+              renderPieOrDonut(
+                topCategories.map((c) => ({ name: c.name, value: c.unidades })),
+                catChartType === 'donut',
+                true
+              )
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                {catChartType === 'bar' ? (
+                  <BarChart data={topCategories}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                    <XAxis dataKey="name" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis
+                      allowDecimals={percentMode}
+                      tickFormatter={(v) => (percentMode ? `${v}%` : String(v))}
+                      tick={{ fill: axisColor, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(v) => (percentMode ? `${Number(v).toFixed(1)}%` : `${v} u.`)}
+                    />
+                    <Bar dataKey="unidades" name={percentMode ? 'Participación %' : 'Unidades'} fill="#8b5cf6" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                ) : catChartType === 'line' ? (
+                  <LineChart data={topCategories}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                    <XAxis dataKey="name" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis
+                      allowDecimals={percentMode}
+                      tickFormatter={(v) => (percentMode ? `${v}%` : String(v))}
+                      tick={{ fill: axisColor, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(v) => (percentMode ? `${Number(v).toFixed(1)}%` : `${v} u.`)}
+                    />
+                    <Line type="monotone" dataKey="unidades" name={percentMode ? 'Participación %' : 'Unidades'} stroke="#8b5cf6" strokeWidth={2.5} dot={{ r: 4 }} />
+                  </LineChart>
+                ) : (
+                  <AreaChart data={topCategories}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                    <XAxis dataKey="name" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis
+                      allowDecimals={percentMode}
+                      tickFormatter={(v) => (percentMode ? `${v}%` : String(v))}
+                      tick={{ fill: axisColor, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(v) => (percentMode ? `${Number(v).toFixed(1)}%` : `${v} u.`)}
+                    />
+                    <Area type="monotone" dataKey="unidades" name={percentMode ? 'Participación %' : 'Unidades'} stroke="#8b5cf6" fill="#8b5cf6" fillOpacity={0.2} />
                   </AreaChart>
                 )}
               </ResponsiveContainer>

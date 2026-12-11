@@ -11,6 +11,9 @@ const PosPage = lazy(() => import('./pages/PosPage').then((m) => ({ default: m.P
 const OrdersPage = lazy(() =>
   import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage }))
 );
+const WebOrdersPage = lazy(() =>
+  import('./pages/WebOrdersPage').then((m) => ({ default: m.WebOrdersPage }))
+);
 const InventoryPage = lazy(() =>
   import('./pages/InventoryPage').then((m) => ({ default: m.InventoryPage }))
 );
@@ -69,6 +72,7 @@ const MainShell: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
           {activeModule === 'dashboard' && <DashboardPage />}
           {activeModule === 'pos' && <PosPage />}
           {activeModule === 'orders' && <OrdersPage />}
+          {activeModule === 'web-orders' && <WebOrdersPage />}
           {activeModule === 'inventory' && <InventoryPage />}
           {activeModule === 'stock-history' && <StockHistoryPage />}
           {activeModule === 'finance' && <FinancePage />}
