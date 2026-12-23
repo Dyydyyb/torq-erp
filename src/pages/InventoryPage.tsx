@@ -231,6 +231,11 @@ export const InventoryPage: React.FC = () => {
     return m;
   }, [categories]);
 
+  const uncategorizedCount = useMemo(
+    () => products.filter((p) => !p.categoryId || !categoryMap.has(p.categoryId)).length,
+    [products, categoryMap]
+  );
+
   const brands = useMemo(() => {
     const set = new Set<string>();
     products.forEach((p) => set.add(p.brand));
@@ -240,7 +245,11 @@ export const InventoryPage: React.FC = () => {
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
-      if (catFilter !== 'all' && p.categoryId !== catFilter) return false;
+      if (catFilter === 'uncategorized') {
+        if (p.categoryId && categoryMap.has(p.categoryId)) return false;
+      } else if (catFilter !== 'all' && p.categoryId !== catFilter) {
+        return false;
+      }
       if (brandFilter !== 'all' && p.brand !== brandFilter) return false;
       if (onlyLowStock && p.stock > p.minStock) return false;
       if (!q) return true;
@@ -250,7 +259,7 @@ export const InventoryPage: React.FC = () => {
         p.brand.toLowerCase().includes(q)
       );
     });
-  }, [products, search, catFilter, brandFilter, onlyLowStock]);
+  }, [products, search, catFilter, brandFilter, onlyLowStock, categoryMap]);
 
   // Live preview for Bulk Price Adjustment
   const bulkAffectedProducts = useMemo(() => {
@@ -470,6 +479,7 @@ export const InventoryPage: React.FC = () => {
           className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
         >
           <option value="all">Todas las Categorías</option>
+          <option value="uncategorized">Sin categoría ({uncategorizedCount})</option>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -525,6 +535,18 @@ export const InventoryPage: React.FC = () => {
         >
           <AlertTriangle className="w-3.5 h-3.5" />
           Stock Bajo
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setCatFilter(catFilter === 'uncategorized' ? 'all' : 'uncategorized')}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+            catFilter === 'uncategorized'
+              ? 'bg-rose-500 text-white border-rose-500'
+              : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          Sin Categoría ({uncategorizedCount})
         </button>
       </div>
 
@@ -649,8 +671,24 @@ export const InventoryPage: React.FC = () => {
                     <td className="py-3.5 px-3 font-medium text-slate-600 dark:text-slate-300">
                       {p.brand}
                     </td>
-                    <td className="py-3.5 px-3 text-slate-500 dark:text-slate-400">
-                      {categoryMap.get(p.categoryId) ?? '-'}
+                    <td className="py-3.5 px-3">
+                      <select
+                        aria-label={`Categoría de ${p.name}`}
+                        value={categoryMap.has(p.categoryId) ? p.categoryId : ''}
+                        onChange={(e) => updateProduct(p.id, { categoryId: e.target.value })}
+                        className={`max-w-[160px] px-2 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
+                          categoryMap.has(p.categoryId)
+                            ? 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                            : 'bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 font-semibold'
+                        }`}
+                      >
+                        <option value="">Sin categoría</option>
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td className="py-3.5 px-3 text-right font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap tabular-nums">
                       {formatARS(p.costPrice)}
@@ -836,7 +874,7 @@ export const InventoryPage: React.FC = () => {
                 {categories.length === 0 && <option value="">Sin categorías</option>}
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {c.icon} {c.name}
                   </option>
                 ))}
               </select>
