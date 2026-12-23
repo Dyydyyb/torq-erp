@@ -85,8 +85,6 @@ interface CompleteSaleInput {
   paymentMethod: PaymentMethod;
   discountType: 'fixed' | 'percent';
   discountValue: number;
-  surchargeType?: 'fixed' | 'percent';
-  surchargeValue?: number;
   saleDate?: string;
 }
 
@@ -104,14 +102,13 @@ interface ErpContextValue extends ErpState {
   completeSale: (input: CompleteSaleInput) => Promise<Order>;
   deleteOrder: (orderId: string) => void;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
-  updateOrder: (orderId: string, updates: { date?: string; total?: number }) => void;
   addProduct: (product: Omit<Product, 'id'>) => void;
   importProductsFromExcel: (
     rows: ExcelProductRow[],
     options?: { updateExisting?: boolean }
   ) => Promise<ExcelImportResult>;
   updateProduct: (id: string, updates: Partial<Product>) => void;
-  deleteProduct: (id: string) => void;
+  deleteProduct: (id: string) => Promise<void>;
   restockProduct: (id: string, delta: number, reference?: string) => void;
   bulkAdjustPrices: (params: {
     scope: 'all' | 'category' | 'specific';
@@ -505,10 +502,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       input.discountType === 'percent'
         ? (subtotal * Math.min(100, Math.max(0, input.discountValue))) / 100
         : Math.max(0, input.discountValue);
-    const surchargeVal = Math.max(0, input.surchargeValue ?? 0);
-    const surchargeAmount =
-      input.surchargeType === 'percent' ? (subtotal * surchargeVal) / 100 : surchargeVal;
-    const total = Math.max(0, Math.round(subtotal - discountAmount + surchargeAmount));
+    const total = Math.max(0, Math.round(subtotal - discountAmount));
 
     const customerName = input.customerName.trim() || 'Cliente Mostrador';
     const newOrder: Order = {
@@ -536,9 +530,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       description: `Venta POS ${orderId}`,
       category: input.priceTier === 'Mayorista' ? 'Ventas Mayoristas' : 'Ventas POS',
       amount: total,
-      notes: `${input.paymentMethod} - ${customerName}${
-        surchargeAmount > 0 ? ` · Incremento +$${Math.round(surchargeAmount)}` : ''
-      }`,
+      notes: `${input.paymentMethod} - ${customerName}`,
       orderId,
     };
 
@@ -593,6 +585,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       const updatedQueue = [pendingRecord, ...loadPendingSales()];
       savePendingSales(updatedQueue);
+      setPendingSalesCount(updatedQueue.length);
 
       try {
         await syncOnePendingSale(pendingRecord);
@@ -601,7 +594,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPendingSalesCount(remaining.length);
         setSyncError(null);
       } catch (err) {
-        setPendingSalesCount(loadPendingSales().length);
         const msg =
           err instanceof Error ? err.message : 'No se pudo sincronizar la venta con Supabase';
         setSyncError(
@@ -685,52 +677,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateOrder = (orderId: string, updates: { date?: string; total?: number }) => {
-    const dbOrderUpdates: Record<string, unknown> = {};
-    const dbTxUpdates: Record<string, unknown> = {};
-    if (updates.date !== undefined) {
-      dbOrderUpdates.date = updates.date;
-      dbTxUpdates.date = updates.date;
-    }
-    if (updates.total !== undefined) {
-      dbOrderUpdates.total = updates.total;
-      dbTxUpdates.amount = updates.total;
-    }
-
-    setState((prev) => ({
-      ...prev,
-      orders: sortByDateDesc(
-        prev.orders.map((o) => (o.id === orderId ? { ...o, ...updates } : o))
-      ),
-      transactions: sortByDateDesc(
-        prev.transactions.map((t) =>
-          t.orderId === orderId
-            ? {
-                ...t,
-                ...(updates.date !== undefined ? { date: updates.date } : {}),
-                ...(updates.total !== undefined ? { amount: updates.total } : {}),
-              }
-            : t
-        )
-      ),
-    }));
-
-    if (supabase && Object.keys(dbOrderUpdates).length > 0) {
-      void (async () => {
-        const { error: ordErr } = await supabase
-          .from('orders')
-          .update(dbOrderUpdates)
-          .eq('id', orderId);
-        if (ordErr) {
-          setSyncError(`No se pudo actualizar el pedido ${orderId}: ${ordErr.message}`);
-          return;
-        }
-        await supabase.from('finance_transactions').update(dbTxUpdates).eq('order_id', orderId);
-        setSyncError(null);
-      })();
-    }
-  };
-
   const addProduct = (product: Omit<Product, 'id'>) => {
     const id = `prod-${Date.now()}`;
     const nowIso = new Date().toISOString();
@@ -771,28 +717,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           min_stock: newProduct.minStock,
           image_url: newProduct.imageUrl ?? null,
         };
-        let prodInsertError = (
-          await supabase.from('products').insert({
-            ...baseInsert,
-            images: newProduct.images ?? (newProduct.imageUrl ? [newProduct.imageUrl] : []),
-            description: newProduct.description ?? null,
-          })
-        ).error;
-        if (
-          prodInsertError &&
-          (prodInsertError.message?.includes('description') || prodInsertError.message?.includes('images'))
-        ) {
-          prodInsertError = (await supabase.from('products').insert(baseInsert)).error;
+        const { error: insErr } = await supabase.from('products').insert({
+          ...baseInsert,
+          images: newProduct.images ?? (newProduct.imageUrl ? [newProduct.imageUrl] : []),
+          description: newProduct.description ?? null,
+        });
+        if (insErr && (insErr.message?.includes('description') || insErr.message?.includes('images'))) {
+          await supabase.from('products').insert(baseInsert);
         }
-        if (prodInsertError) {
-          setSyncError(
-            `No se pudo guardar "${newProduct.name}" en Supabase: ${prodInsertError.message}`
-          );
-          return;
-        }
-        setSyncError(null);
         if (initialMov) {
-          const { error: movErr } = await supabase.from('stock_movements').insert({
+          await supabase.from('stock_movements').insert({
             id: initialMov.id,
             date: initialMov.date,
             product_id: initialMov.productId,
@@ -803,9 +737,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             resulting_stock: initialMov.resultingStock,
             reference: initialMov.reference,
           });
-          if (movErr) {
-            setSyncError(`Producto creado, pero falló el movimiento inicial: ${movErr.message}`);
-          }
         }
       })();
     }
@@ -1114,13 +1045,45 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const deleteProduct = (id: string) => {
+  const deleteProduct = async (id: string): Promise<void> => {
+    const target = stateRef.current.products.find((p) => p.id === id);
     setState((prev) => ({
       ...prev,
       products: prev.products.filter((p) => p.id !== id),
     }));
-    if (supabase) {
-      void supabase.from('products').delete().eq('id', id);
+    if (!supabase) return;
+
+    try {
+      const { data, error } = await supabase
+        .from('products')
+        .delete()
+        .eq('id', id)
+        .select('id');
+      if (error) throw new Error(error.message);
+
+      if ((!data || data.length === 0) && target?.code) {
+        const { error: byCodeErr } = await supabase
+          .from('products')
+          .delete()
+          .eq('code', target.code)
+          .select('id');
+        if (byCodeErr) throw new Error(byCodeErr.message);
+      }
+      setSyncError(null);
+    } catch (err) {
+      if (target) {
+        setState((prev) => ({
+          ...prev,
+          products: prev.products.some((p) => p.id === target.id)
+            ? prev.products
+            : [target, ...prev.products],
+        }));
+      }
+      setSyncError(
+        err instanceof Error
+          ? `No se pudo eliminar el producto en Supabase: ${err.message}`
+          : 'No se pudo eliminar el producto en Supabase'
+      );
     }
   };
 
@@ -1240,20 +1203,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       categories: [...prev.categories, newCat],
     }));
     if (supabase) {
-      void (async () => {
-        const { error } = await supabase.from('categories').insert({
-          id: newCat.id,
-          name: newCat.name,
-          slug: newCat.slug,
-          icon: newCat.icon,
-          favorite: newCat.favorite,
-        });
-        if (error) {
-          setSyncError(`No se pudo guardar la categoría "${newCat.name}": ${error.message}`);
-        } else {
-          setSyncError(null);
-        }
-      })();
+      void supabase.from('categories').insert({
+        id: newCat.id,
+        name: newCat.name,
+        slug: newCat.slug,
+        icon: newCat.icon,
+        favorite: newCat.favorite,
+      });
     }
   };
 
@@ -1267,15 +1223,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ),
     }));
     if (supabase) {
-      void (async () => {
-        const { error } = await supabase
-          .from('categories')
-          .update({ name: updatedName, slug: updatedSlug, icon })
-          .eq('id', id);
-        if (error) {
-          setSyncError(`No se pudo actualizar la categoría "${updatedName}": ${error.message}`);
-        }
-      })();
+      void supabase
+        .from('categories')
+        .update({ name: updatedName, slug: updatedSlug, icon })
+        .eq('id', id);
     }
   };
 
@@ -1354,7 +1305,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         completeSale,
         deleteOrder,
         updateOrderStatus,
-        updateOrder,
         addProduct,
         importProductsFromExcel,
         updateProduct,
