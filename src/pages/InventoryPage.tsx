@@ -13,6 +13,7 @@ import {
   Upload,
   ShoppingCart,
   Download,
+  ImageOff,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useErp, type ExcelImportResult, type ExcelProductRow } from '../store/useErpStore';
@@ -170,6 +171,8 @@ export const InventoryPage: React.FC = () => {
   const [brandFilter, setBrandFilter] = useState('all');
   const [priceView, setPriceView] = useState<PriceView>('both');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [onlyWithoutImage, setOnlyWithoutImage] = useState(false);
+  const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
 
   // Modals
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -236,6 +239,11 @@ export const InventoryPage: React.FC = () => {
     [products, categoryMap]
   );
 
+  const withoutImageCount = useMemo(
+    () => products.filter((p) => !(p.imageUrl || p.images?.[0])).length,
+    [products]
+  );
+
   const brands = useMemo(() => {
     const set = new Set<string>();
     products.forEach((p) => set.add(p.brand));
@@ -252,6 +260,7 @@ export const InventoryPage: React.FC = () => {
       }
       if (brandFilter !== 'all' && p.brand !== brandFilter) return false;
       if (onlyLowStock && p.stock > p.minStock) return false;
+      if (onlyWithoutImage && (p.imageUrl || p.images?.[0])) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -259,7 +268,7 @@ export const InventoryPage: React.FC = () => {
         p.brand.toLowerCase().includes(q)
       );
     });
-  }, [products, search, catFilter, brandFilter, onlyLowStock, categoryMap]);
+  }, [products, search, catFilter, brandFilter, onlyLowStock, onlyWithoutImage, categoryMap]);
 
   // Live preview for Bulk Price Adjustment
   const bulkAffectedProducts = useMemo(() => {
@@ -548,6 +557,19 @@ export const InventoryPage: React.FC = () => {
         >
           Sin Categoría ({uncategorizedCount})
         </button>
+
+        <button
+          type="button"
+          onClick={() => setOnlyWithoutImage(!onlyWithoutImage)}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+            onlyWithoutImage
+              ? 'bg-indigo-600 text-white border-indigo-600'
+              : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          <ImageOff className="w-3.5 h-3.5" />
+          Sin Imagen ({withoutImageCount})
+        </button>
       </div>
 
       {/* Table */}
@@ -663,10 +685,47 @@ export const InventoryPage: React.FC = () => {
                       />
                     </td>
                     <td className="py-3.5 px-4">
-                      <div className="font-bold text-slate-900 dark:text-white">{p.name}</div>
-                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[11px] font-semibold text-sky-600 dark:text-sky-400">
-                        {p.code}
-                      </span>
+                      {(() => {
+                        const rawThumb = p.imageUrl || p.images?.[0];
+                        const thumbUrl = rawThumb ? normalizeImageUrl(rawThumb) : '';
+                        const hasValidThumb = Boolean(thumbUrl) && !failedImageIds[p.id];
+                        const extraCount = Math.max(0, (p.images?.length ?? 0) - 1);
+                        return (
+                          <div className="flex items-center gap-3">
+                            <div className="relative shrink-0">
+                              {hasValidThumb ? (
+                                <img
+                                  src={thumbUrl}
+                                  alt={p.name}
+                                  loading="lazy"
+                                  onError={() =>
+                                    setFailedImageIds((prev) => ({ ...prev, [p.id]: true }))
+                                  }
+                                  className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 bg-white"
+                                />
+                              ) : (
+                                <div
+                                  title="Sin imagen"
+                                  className="w-10 h-10 rounded-xl border border-dashed border-rose-300 dark:border-rose-500/40 bg-rose-50/70 dark:bg-rose-500/10 flex items-center justify-center text-rose-400"
+                                >
+                                  <ImageOff className="w-4 h-4" />
+                                </div>
+                              )}
+                              {hasValidThumb && extraCount > 0 && (
+                                <span className="absolute -bottom-1 -right-1 px-1 rounded-md bg-slate-900/85 text-white text-[9px] font-bold leading-4">
+                                  +{extraCount}
+                                </span>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 dark:text-white">{p.name}</div>
+                              <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[11px] font-semibold text-sky-600 dark:text-sky-400">
+                                {p.code}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="py-3.5 px-3 font-medium text-slate-600 dark:text-slate-300">
                       {p.brand}
