@@ -30,11 +30,10 @@ import {
   Legend,
 } from 'recharts';
 import { useErp } from '../store/useErpStore';
-import { formatARS, formatShortARS } from '../utils/format';
+import { formatARS, formatShortARS, toInputDate } from '../utils/format';
 
 type PeriodMode = 'diario' | 'semanal' | 'mensual';
 type ChartKind = 'bar' | 'line' | 'area' | 'donut' | 'pie';
-type ChartGranularity = 'day' | 'week' | 'month';
 
 const PIE_COLORS = [
   '#0ea5e9',
@@ -82,7 +81,7 @@ const ChartSwitcher: React.FC<{ value: ChartKind; onChange: (v: ChartKind) => vo
 );
 
 export const DashboardPage: React.FC = () => {
-  const { orders, transactions, products, categories, darkMode } = useErp();
+  const { orders, transactions, darkMode } = useErp();
   const [period, setPeriod] = useState<PeriodMode>('mensual');
   const [percentMode, setPercentMode] = useState(false);
 
@@ -95,9 +94,6 @@ export const DashboardPage: React.FC = () => {
   const [inOutChartType, setInOutChartType] = useState<ChartKind>('bar');
   const [topChartType, setTopChartType] = useState<ChartKind>('bar');
   const [balanceChartType, setBalanceChartType] = useState<ChartKind>('line');
-  const [catChartType, setCatChartType] = useState<ChartKind>('bar');
-  const [chartGranularity, setChartGranularity] = useState<ChartGranularity>('day');
-  const [chartPeriodCount, setChartPeriodCount] = useState<number>(6);
 
   const dateRange = useMemo(() => {
     const end = new Date();
@@ -169,7 +165,6 @@ export const DashboardPage: React.FC = () => {
         label: string;
         sortKey: number;
         ventas: number;
-        cantidad: number;
         costos: number;
         ingresos: number;
         egresos: number;
@@ -177,73 +172,37 @@ export const DashboardPage: React.FC = () => {
       }
     >();
 
-    const getBucketKeyAndLabel = (d: Date): { key: string; label: string; sortKey: number } => {
-      if (chartGranularity === 'month') {
-        const y = d.getFullYear();
-        const m = d.getMonth();
-        const key = `${y}-${String(m + 1).padStart(2, '0')}`;
-        const label = d.toLocaleDateString('es-AR', { month: 'short', year: '2-digit' });
-        return { key, label, sortKey: new Date(y, m, 1).getTime() };
-      }
-      if (chartGranularity === 'week') {
-        const startOfWeek = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-        const day = startOfWeek.getDay();
-        const diff = day === 0 ? -6 : 1 - day; // Monday start
-        startOfWeek.setDate(startOfWeek.getDate() + diff);
-        const key = `${startOfWeek.getFullYear()}-${String(startOfWeek.getMonth() + 1).padStart(2, '0')}-${String(
-          startOfWeek.getDate()
-        ).padStart(2, '0')}`;
-        const label = `Sem ${startOfWeek.getDate()}/${startOfWeek.getMonth() + 1}`;
-        return { key, label, sortKey: startOfWeek.getTime() };
-      }
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-        d.getDate()
-      ).padStart(2, '0')}`;
-      const label = `${d.getDate()}/${d.getMonth() + 1}`;
-      return { key, label, sortKey: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() };
-    };
-
-    const refEnd = new Date();
-    if (chartGranularity === 'month') {
-      for (let i = chartPeriodCount - 1; i >= 0; i--) {
-        const d = new Date(refEnd.getFullYear(), refEnd.getMonth() - i, 1);
-        const b = getBucketKeyAndLabel(d);
-        map.set(b.key, { ...b, ventas: 0, cantidad: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
-      }
-    } else if (chartGranularity === 'week') {
-      for (let i = chartPeriodCount - 1; i >= 0; i--) {
-        const d = new Date(refEnd.getFullYear(), refEnd.getMonth(), refEnd.getDate() - i * 7);
-        const b = getBucketKeyAndLabel(d);
-        map.set(b.key, { ...b, ventas: 0, cantidad: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
-      }
-    } else {
-      const cursor = new Date(dateRange.start);
-      const limit = new Date(dateRange.end);
-      let guard = 0;
-      while (cursor <= limit && guard < 35) {
-        guard++;
-        const b = getBucketKeyAndLabel(cursor);
-        map.set(b.key, { ...b, ventas: 0, cantidad: 0, costos: 0, ingresos: 0, egresos: 0, balance: 0 });
-        cursor.setDate(cursor.getDate() + 1);
-      }
+    const cursor = new Date(dateRange.start);
+    const limit = new Date(dateRange.end);
+    let guard = 0;
+    while (cursor <= limit && guard < 35) {
+      guard++;
+      const key = toInputDate(cursor);
+      const label = `${cursor.getDate()}/${cursor.getMonth() + 1}`;
+      map.set(key, {
+        label,
+        sortKey: cursor.getTime(),
+        ventas: 0,
+        costos: 0,
+        ingresos: 0,
+        egresos: 0,
+        balance: 0,
+      });
+      cursor.setDate(cursor.getDate() + 1);
     }
 
-    const sourceOrders = chartGranularity === 'day' ? filteredOrders : orders;
-    const sourceTx = chartGranularity === 'day' ? filteredTransactions : transactions;
-
-    for (const o of sourceOrders) {
-      const b = getBucketKeyAndLabel(new Date(o.date));
-      const entry = map.get(b.key);
+    for (const o of filteredOrders) {
+      const key = toInputDate(new Date(o.date));
+      const entry = map.get(key);
       if (entry) {
         entry.ventas += o.total;
-        entry.cantidad += 1;
         entry.costos += o.totalCost;
       }
     }
 
-    for (const t of sourceTx) {
-      const b = getBucketKeyAndLabel(new Date(t.date));
-      const entry = map.get(b.key);
+    for (const t of filteredTransactions) {
+      const key = toInputDate(new Date(t.date));
+      const entry = map.get(key);
       if (entry) {
         if (t.type === 'INGRESO') entry.ingresos += t.amount;
         else entry.egresos += t.amount;
@@ -260,18 +219,16 @@ export const DashboardPage: React.FC = () => {
     if (!percentMode) return raw;
 
     const totalVentas = raw.reduce((s, d) => s + d.ventas, 0);
-    const totalCantidad = raw.reduce((s, d) => s + d.cantidad, 0);
     const totalFlujo = raw.reduce((s, d) => s + d.ingresos + d.egresos, 0);
 
     return raw.map((d) => ({
       ...d,
       ventas: totalVentas > 0 ? Number(((d.ventas / totalVentas) * 100).toFixed(2)) : 0,
-      cantidad: totalCantidad > 0 ? Number(((d.cantidad / totalCantidad) * 100).toFixed(2)) : 0,
       ingresos: totalFlujo > 0 ? Number(((d.ingresos / totalFlujo) * 100).toFixed(2)) : 0,
       egresos: totalFlujo > 0 ? Number(((d.egresos / totalFlujo) * 100).toFixed(2)) : 0,
       balance: d.ventas > 0 ? Number(((d.balance / d.ventas) * 100).toFixed(2)) : 0,
     }));
-  }, [dateRange, filteredOrders, filteredTransactions, orders, transactions, percentMode, chartGranularity, chartPeriodCount]);
+  }, [dateRange, filteredOrders, filteredTransactions, percentMode]);
 
   const topProducts = useMemo(() => {
     const counts = new Map<string, { name: string; unidades: number; monto: number }>();
@@ -299,35 +256,6 @@ export const DashboardPage: React.FC = () => {
       unidades: totalUnits > 0 ? Number(((i.unidades / totalUnits) * 100).toFixed(2)) : 0,
     }));
   }, [filteredOrders, percentMode]);
-
-  const topCategories = useMemo(() => {
-    const prodCatMap = new Map<string, string>();
-    products.forEach((p) => prodCatMap.set(p.id, p.categoryId));
-    const catNameMap = new Map<string, string>();
-    categories.forEach((c) => catNameMap.set(c.id, c.name));
-
-    const counts = new Map<string, { name: string; unidades: number; monto: number }>();
-    for (const o of filteredOrders) {
-      for (const item of o.items) {
-        const catId = prodCatMap.get(item.productId) ?? '';
-        const catName = catNameMap.get(catId) ?? 'Sin categoría';
-        const prev = counts.get(catName) ?? { name: catName, unidades: 0, monto: 0 };
-        prev.unidades += item.quantity;
-        prev.monto += item.subtotal;
-        counts.set(catName, prev);
-      }
-    }
-    const list = Array.from(counts.values())
-      .sort((a, b) => b.unidades - a.unidades)
-      .slice(0, 10);
-
-    if (!percentMode) return list;
-    const totalUnits = list.reduce((s, i) => s + i.unidades, 0);
-    return list.map((i) => ({
-      ...i,
-      unidades: totalUnits > 0 ? Number(((i.unidades / totalUnits) * 100).toFixed(2)) : 0,
-    }));
-  }, [filteredOrders, products, categories, percentMode]);
 
   // Pie / Donut datasets
   const salesPieData = useMemo(
@@ -575,60 +503,7 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 2x2 Charts Grid + Granularity Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-            Agrupar gráficos por:
-          </span>
-          {(
-            [
-              { id: 'day', label: 'Por Día' },
-              { id: 'week', label: 'Por Semana' },
-              { id: 'month', label: 'Por Mes' },
-            ] as const
-          ).map((g) => (
-            <button
-              key={g.id}
-              type="button"
-              onClick={() => setChartGranularity(g.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                chartGranularity === g.id
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              {g.label}
-            </button>
-          ))}
-        </div>
-
-        {(chartGranularity === 'week' || chartGranularity === 'month') && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
-              Últimos:
-            </span>
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 12].map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => setChartPeriodCount(n)}
-                className={`w-7 h-7 rounded-lg text-xs font-bold tabular-nums cursor-pointer ${
-                  chartPeriodCount === n
-                    ? 'bg-slate-900 dark:bg-sky-500 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
-                }`}
-              >
-                {n}
-              </button>
-            ))}
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 ml-1">
-              {chartGranularity === 'week' ? 'semanas' : 'meses'}
-            </span>
-          </div>
-        )}
-      </div>
-
+      {/* 2x2 Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Chart 1: Ventas del Período */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs">
@@ -638,11 +513,7 @@ export const DashboardPage: React.FC = () => {
                 Ventas del Período {percentMode && '(%)'}
               </h2>
               <p className="text-xs text-slate-400">
-                {percentMode
-                  ? `Participación porcentual por ${chartGranularity === 'day' ? 'día' : chartGranularity === 'week' ? 'semana' : 'mes'}`
-                  : `Monto y cantidad de ventas ${chartGranularity === 'day' ? 'diario' : chartGranularity === 'week' ? 'semanal' : 'mensual'}${
-                      !percentMode ? ` · Total: ${dailySeries.reduce((s, d) => s + d.cantidad, 0)} ventas` : ''
-                    }`}
+                {percentMode ? 'Participación porcentual por día' : 'Monto de venta diario'}
               </p>
             </div>
             <ChartSwitcher value={salesChartType} onChange={setSalesChartType} />
@@ -656,55 +527,25 @@ export const DashboardPage: React.FC = () => {
                   <BarChart data={dailySeries}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
                     <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis yAxisId="left" tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis yAxisId="right" orientation="right" allowDecimals={percentMode} tickFormatter={(v) => (percentMode ? `${v}%` : String(v))} tick={{ fill: '#8b5cf6', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip
-                      contentStyle={tooltipStyle}
-                      formatter={(v, name) =>
-                        name === 'Cantidad Ventas'
-                          ? [percentMode ? `${Number(v).toFixed(1)}%` : `${v} ventas`, 'Cantidad Ventas']
-                          : [formatMetricValue(Number(v)), 'Monto Venta']
-                      }
-                    />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    <Bar yAxisId="left" dataKey="ventas" name="Monto Venta" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
-                    <Bar yAxisId="right" dataKey="cantidad" name="Cantidad Ventas" fill="#8b5cf6" radius={[6, 6, 0, 0]} />
+                    <YAxis tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(v) => [formatMetricValue(Number(v)), 'Monto Venta']} />
+                    <Bar dataKey="ventas" name="Monto Venta" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 ) : salesChartType === 'line' ? (
                   <LineChart data={dailySeries}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
                     <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis yAxisId="left" tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis yAxisId="right" orientation="right" allowDecimals={percentMode} tickFormatter={(v) => (percentMode ? `${v}%` : String(v))} tick={{ fill: '#8b5cf6', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip
-                      contentStyle={tooltipStyle}
-                      formatter={(v, name) =>
-                        name === 'Cantidad Ventas'
-                          ? [percentMode ? `${Number(v).toFixed(1)}%` : `${v} ventas`, 'Cantidad Ventas']
-                          : [formatMetricValue(Number(v)), 'Monto Venta']
-                      }
-                    />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    <Line yAxisId="left" type="monotone" dataKey="ventas" name="Monto Venta" stroke="#0ea5e9" strokeWidth={2.5} dot={{ r: 3 }} />
-                    <Line yAxisId="right" type="monotone" dataKey="cantidad" name="Cantidad Ventas" stroke="#8b5cf6" strokeWidth={2.5} dot={{ r: 3 }} />
+                    <YAxis tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(v) => [formatMetricValue(Number(v)), 'Monto Venta']} />
+                    <Line type="monotone" dataKey="ventas" name="Monto Venta" stroke="#0ea5e9" strokeWidth={2.5} dot={{ r: 3 }} />
                   </LineChart>
                 ) : (
                   <AreaChart data={dailySeries}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
                     <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis yAxisId="left" tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis yAxisId="right" orientation="right" allowDecimals={percentMode} tickFormatter={(v) => (percentMode ? `${v}%` : String(v))} tick={{ fill: '#8b5cf6', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip
-                      contentStyle={tooltipStyle}
-                      formatter={(v, name) =>
-                        name === 'Cantidad Ventas'
-                          ? [percentMode ? `${Number(v).toFixed(1)}%` : `${v} ventas`, 'Cantidad Ventas']
-                          : [formatMetricValue(Number(v)), 'Monto Venta']
-                      }
-                    />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    <Area yAxisId="left" type="monotone" dataKey="ventas" name="Monto Venta" stroke="#0ea5e9" fill="#0ea5e9" fillOpacity={0.2} />
-                    <Area yAxisId="right" type="monotone" dataKey="cantidad" name="Cantidad Ventas" stroke="#8b5cf6" fill="#8b5cf6" fillOpacity={0.15} />
+                    <YAxis tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(v) => [formatMetricValue(Number(v)), 'Monto Venta']} />
+                    <Area type="monotone" dataKey="ventas" name="Monto Venta" stroke="#0ea5e9" fill="#0ea5e9" fillOpacity={0.2} />
                   </AreaChart>
                 )}
               </ResponsiveContainer>
@@ -897,91 +738,6 @@ export const DashboardPage: React.FC = () => {
                     <YAxis tickFormatter={formatAxisValue} tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
                     <Tooltip contentStyle={tooltipStyle} formatter={(v) => formatMetricValue(Number(v))} />
                     <Area type="monotone" dataKey="balance" name="Balance Neto" stroke="#10b981" fill="#10b981" fillOpacity={0.2} />
-                  </AreaChart>
-                )}
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-
-        {/* Chart 5: Categorías Más Vendidas */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs lg:col-span-2">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Categorías Más Vendidas {percentMode && '(%)'}
-              </h2>
-              <p className="text-xs text-slate-400">
-                {percentMode
-                  ? 'Participación porcentual por categoría'
-                  : 'Unidades vendidas por categoría en el período seleccionado'}
-              </p>
-            </div>
-            <ChartSwitcher value={catChartType} onChange={setCatChartType} />
-          </div>
-          <div className="h-64">
-            {topCategories.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                Sin ventas de categorías registradas en este período.
-              </div>
-            ) : catChartType === 'donut' || catChartType === 'pie' ? (
-              renderPieOrDonut(
-                topCategories.map((c) => ({ name: c.name, value: c.unidades })),
-                catChartType === 'donut',
-                true
-              )
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                {catChartType === 'bar' ? (
-                  <BarChart data={topCategories}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                    <XAxis dataKey="name" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis
-                      allowDecimals={percentMode}
-                      tickFormatter={(v) => (percentMode ? `${v}%` : String(v))}
-                      tick={{ fill: axisColor, fontSize: 11 }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={tooltipStyle}
-                      formatter={(v) => (percentMode ? `${Number(v).toFixed(1)}%` : `${v} u.`)}
-                    />
-                    <Bar dataKey="unidades" name={percentMode ? 'Participación %' : 'Unidades'} fill="#8b5cf6" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                ) : catChartType === 'line' ? (
-                  <LineChart data={topCategories}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                    <XAxis dataKey="name" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis
-                      allowDecimals={percentMode}
-                      tickFormatter={(v) => (percentMode ? `${v}%` : String(v))}
-                      tick={{ fill: axisColor, fontSize: 11 }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={tooltipStyle}
-                      formatter={(v) => (percentMode ? `${Number(v).toFixed(1)}%` : `${v} u.`)}
-                    />
-                    <Line type="monotone" dataKey="unidades" name={percentMode ? 'Participación %' : 'Unidades'} stroke="#8b5cf6" strokeWidth={2.5} dot={{ r: 4 }} />
-                  </LineChart>
-                ) : (
-                  <AreaChart data={topCategories}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                    <XAxis dataKey="name" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis
-                      allowDecimals={percentMode}
-                      tickFormatter={(v) => (percentMode ? `${v}%` : String(v))}
-                      tick={{ fill: axisColor, fontSize: 11 }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={tooltipStyle}
-                      formatter={(v) => (percentMode ? `${Number(v).toFixed(1)}%` : `${v} u.`)}
-                    />
-                    <Area type="monotone" dataKey="unidades" name={percentMode ? 'Participación %' : 'Unidades'} stroke="#8b5cf6" fill="#8b5cf6" fillOpacity={0.2} />
                   </AreaChart>
                 )}
               </ResponsiveContainer>

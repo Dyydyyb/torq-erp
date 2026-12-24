@@ -32,6 +32,7 @@ export const FinancePage: React.FC = () => {
   const [txAmount, setTxAmount] = useState('');
   const [txDate, setTxDate] = useState(toInputDate(new Date()));
   const [txNotes, setTxNotes] = useState('');
+  const [isSavingTx, setIsSavingTx] = useState(false);
 
   const filteredTx = useMemo(() => {
     return transactions.filter((t) => {
@@ -58,25 +59,33 @@ export const FinancePage: React.FC = () => {
     };
   }, [filteredTx]);
 
-  const handleAddTx = (e: React.FormEvent) => {
+  const handleAddTx = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingTx) return;
     const amount = Math.max(0, Number(txAmount) || 0);
     if (!txDesc.trim() || amount <= 0) return;
     const now = new Date();
     const timePart = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:00`;
     const iso = new Date(`${txDate}T${timePart}`).toISOString();
-    addTransaction({
-      date: iso,
-      type: txType,
-      description: txDesc.trim(),
-      category: txCat,
-      amount,
-      notes: txNotes.trim() || '-',
-    });
-    setTxDesc('');
-    setTxAmount('');
-    setTxNotes('');
-    setModalOpen(false);
+    setIsSavingTx(true);
+    try {
+      const ok = await addTransaction({
+        date: iso,
+        type: txType,
+        description: txDesc.trim(),
+        category: txCat,
+        amount,
+        notes: txNotes.trim() || '-',
+      });
+      if (ok) {
+        setTxDesc('');
+        setTxAmount('');
+        setTxNotes('');
+        setModalOpen(false);
+      }
+    } finally {
+      setIsSavingTx(false);
+    }
   };
 
   return (
@@ -408,6 +417,7 @@ export const FinancePage: React.FC = () => {
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
+              disabled={isSavingTx}
               onClick={() => setModalOpen(false)}
               className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
             >
@@ -415,9 +425,10 @@ export const FinancePage: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+              disabled={isSavingTx}
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 disabled:bg-slate-300 dark:disabled:bg-slate-800 text-white cursor-pointer disabled:cursor-not-allowed"
             >
-              Guardar Transacción
+              {isSavingTx ? 'Guardando...' : 'Guardar Transacción'}
             </button>
           </div>
         </form>
@@ -430,7 +441,7 @@ export const FinancePage: React.FC = () => {
         confirmLabel="Sí, eliminar"
         onCancel={() => setDeletingTx(null)}
         onConfirm={() => {
-          if (deletingTx) deleteTransaction(deletingTx.id);
+          if (deletingTx) void deleteTransaction(deletingTx.id);
           setDeletingTx(null);
         }}
       />

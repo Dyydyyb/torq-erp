@@ -125,8 +125,8 @@ interface ErpContextValue extends ErpState {
   updateCategory: (id: string, name: string, icon: string) => void;
   deleteCategory: (id: string) => void;
   toggleFavoriteCategory: (id: string) => void;
-  addTransaction: (tx: Omit<FinanceTransaction, 'id'>) => void;
-  deleteTransaction: (id: string) => void;
+  addTransaction: (tx: Omit<FinanceTransaction, 'id'>) => Promise<boolean>;
+  deleteTransaction: (id: string) => Promise<boolean>;
   clearLocalData: () => void;
 }
 
@@ -1336,17 +1336,19 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const addTransaction = (tx: Omit<FinanceTransaction, 'id'>) => {
+  const addTransaction = async (tx: Omit<FinanceTransaction, 'id'>): Promise<boolean> => {
     const newTx: FinanceTransaction = {
       ...tx,
       id: `tx-${Date.now()}`,
     };
     setState((prev) => ({
       ...prev,
-      transactions: [newTx, ...prev.transactions],
+      transactions: sortByDateDesc([newTx, ...prev.transactions]),
     }));
-    if (supabase) {
-      void supabase.from('finance_transactions').insert({
+    if (!supabase) return true;
+
+    try {
+      const { error } = await supabase.from('finance_transactions').insert({
         id: newTx.id,
         date: newTx.date,
         type: newTx.type,
@@ -1356,16 +1358,57 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notes: newTx.notes,
         order_id: newTx.orderId ?? null,
       });
+      if (error) throw new Error(error.message);
+      setSyncError(null);
+      return true;
+    } catch (err) {
+      setState((prev) => ({
+        ...prev,
+        transactions: prev.transactions.filter((t) => t.id !== newTx.id),
+      }));
+      setSyncError(
+        err instanceof Error
+          ? `No se pudo guardar la transacción en Supabase: ${err.message}`
+          : 'No se pudo guardar la transacción en Supabase'
+      );
+      return false;
     }
   };
 
-  const deleteTransaction = (id: string) => {
+  const deleteTransaction = async (id: string): Promise<boolean> => {
+    const target = stateRef.current.transactions.find((t) => t.id === id);
     setState((prev) => ({
       ...prev,
       transactions: prev.transactions.filter((t) => t.id !== id),
     }));
-    if (supabase) {
-      void supabase.from('finance_transactions').delete().eq('id', id);
+    if (!supabase) return true;
+
+    try {
+      const { error } = await supabase
+        .from('finance_transactions')
+        .delete()
+        .eq('id', id)
+        .select('id');
+      if (error) throw new Error(error.message);
+      setSyncError(null);
+      return true;
+    } catch (err) {
+      if (target) {
+        setState((prev) => ({
+          ...prev,
+          transactions: sortByDateDesc(
+            prev.transactions.some((t) => t.id === target.id)
+              ? prev.transactions
+              : [target, ...prev.transactions]
+          ),
+        }));
+      }
+      setSyncError(
+        err instanceof Error
+          ? `No se pudo eliminar la transacción en Supabase: ${err.message}`
+          : 'No se pudo eliminar la transacción en Supabase'
+      );
+      return false;
     }
   };
 
