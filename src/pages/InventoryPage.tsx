@@ -19,7 +19,7 @@ import * as XLSX from 'xlsx';
 import { useErp, type ExcelImportResult, type ExcelProductRow } from '../store/useErpStore';
 import { Modal } from '../components/Modal';
 import { ConfirmModal } from '../components/ConfirmModal';
-import type { Product } from '../types/erp';
+import { getProductCategoryIds, type Product } from '../types/erp';
 import { formatARS, toInputDate } from '../utils/format';
 import { normalizeImageUrl } from '../utils/media';
 
@@ -204,7 +204,7 @@ export const InventoryPage: React.FC = () => {
   const [formCode, setFormCode] = useState('');
   const [formName, setFormName] = useState('');
   const [formBrand, setFormBrand] = useState('');
-  const [formCatId, setFormCatId] = useState(categories[0]?.id ?? '');
+  const [formCatIds, setFormCatIds] = useState<string[]>(categories[0] ? [categories[0].id] : []);
   const [formCost, setFormCost] = useState('');
   const [formRetail, setFormRetail] = useState('');
   const [formWholesale, setFormWholesale] = useState('');
@@ -235,7 +235,10 @@ export const InventoryPage: React.FC = () => {
   }, [categories]);
 
   const uncategorizedCount = useMemo(
-    () => products.filter((p) => !p.categoryId || !categoryMap.has(p.categoryId)).length,
+    () =>
+      products.filter(
+        (p) => getProductCategoryIds(p).filter((id) => categoryMap.has(id)).length === 0
+      ).length,
     [products, categoryMap]
   );
 
@@ -255,8 +258,8 @@ export const InventoryPage: React.FC = () => {
     return products
       .filter((p) => {
         if (catFilter === 'uncategorized') {
-          if (p.categoryId && categoryMap.has(p.categoryId)) return false;
-        } else if (catFilter !== 'all' && p.categoryId !== catFilter) {
+          if (getProductCategoryIds(p).some((id) => categoryMap.has(id))) return false;
+        } else if (catFilter !== 'all' && !getProductCategoryIds(p).includes(catFilter)) {
           return false;
         }
         if (brandFilter !== 'all' && p.brand !== brandFilter) return false;
@@ -279,7 +282,9 @@ export const InventoryPage: React.FC = () => {
   // Live preview for Bulk Price Adjustment
   const bulkAffectedProducts = useMemo(() => {
     if (bulkScope === 'all') return products;
-    if (bulkScope === 'category') return products.filter((p) => p.categoryId === bulkCategory);
+    if (bulkScope === 'category') {
+      return products.filter((p) => getProductCategoryIds(p).includes(bulkCategory));
+    }
     const set = new Set(bulkSelectedIds);
     return products.filter((p) => set.has(p.id));
   }, [products, bulkScope, bulkCategory, bulkSelectedIds]);
@@ -295,7 +300,7 @@ export const InventoryPage: React.FC = () => {
     setFormCode(`TRQ-${Math.floor(1000 + Math.random() * 9000)}`);
     setFormName('');
     setFormBrand('');
-    setFormCatId(categories[0]?.id ?? '');
+    setFormCatIds(categories[0] ? [categories[0].id] : []);
     setFormCost('');
     setFormRetail('');
     setFormWholesale('');
@@ -312,7 +317,7 @@ export const InventoryPage: React.FC = () => {
     setFormCode(p.code);
     setFormName(p.name);
     setFormBrand(p.brand);
-    setFormCatId(p.categoryId);
+    setFormCatIds(getProductCategoryIds(p));
     setFormCost(String(p.costPrice));
     setFormRetail(String(p.retailPrice));
     setFormWholesale(String(p.wholesalePrice));
@@ -361,7 +366,8 @@ export const InventoryPage: React.FC = () => {
       code: normalizedCode,
       name: formName.trim().toUpperCase(),
       brand: formBrand.trim().toUpperCase() || 'S/M',
-      categoryId: formCatId,
+      categoryId: formCatIds[0] ?? '',
+      categoryIds: formCatIds,
       costPrice: Math.max(0, Number(formCost) || 0),
       retailPrice: Math.max(0, Number(formRetail) || 0),
       wholesalePrice: Math.max(0, Number(formWholesale) || 0),
@@ -737,23 +743,71 @@ export const InventoryPage: React.FC = () => {
                       {p.brand}
                     </td>
                     <td className="py-3.5 px-3">
-                      <select
-                        aria-label={`Categoría de ${p.name}`}
-                        value={categoryMap.has(p.categoryId) ? p.categoryId : ''}
-                        onChange={(e) => updateProduct(p.id, { categoryId: e.target.value })}
-                        className={`max-w-[160px] px-2 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
-                          categoryMap.has(p.categoryId)
-                            ? 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                            : 'bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 font-semibold'
-                        }`}
-                      >
-                        <option value="">Sin categoría</option>
-                        {categories.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
+                      {(() => {
+                        const assignedIds = getProductCategoryIds(p).filter((cid) =>
+                          categoryMap.has(cid)
+                        );
+                        const availableCats = categories.filter((c) => !assignedIds.includes(c.id));
+                        return (
+                          <div className="flex flex-col gap-1.5 min-w-[140px] max-w-[200px]">
+                            {assignedIds.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {assignedIds.map((cid) => (
+                                  <span
+                                    key={cid}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                                  >
+                                    <span>{categoryMap.get(cid)}</span>
+                                    <button
+                                      type="button"
+                                      aria-label={`Quitar categoría ${categoryMap.get(cid)} de ${p.name}`}
+                                      onClick={() => {
+                                        const next = assignedIds.filter((id) => id !== cid);
+                                        updateProduct(p.id, {
+                                          categoryId: next[0] ?? '',
+                                          categoryIds: next,
+                                        });
+                                      }}
+                                      className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {availableCats.length > 0 && (
+                              <select
+                                aria-label={`Agregar categoría a ${p.name}`}
+                                value=""
+                                onChange={(e) => {
+                                  const picked = e.target.value;
+                                  if (!picked) return;
+                                  const next = [...assignedIds, picked];
+                                  updateProduct(p.id, {
+                                    categoryId: next[0] ?? '',
+                                    categoryIds: next,
+                                  });
+                                }}
+                                className={`px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                                  assignedIds.length > 0
+                                    ? 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                                    : 'bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 font-semibold'
+                                }`}
+                              >
+                                <option value="">
+                                  {assignedIds.length > 0 ? '+ Agregar categoría' : 'Sin categoría'}
+                                </option>
+                                {availableCats.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="py-3.5 px-3 text-right font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap tabular-nums">
                       {formatARS(p.costPrice)}
@@ -927,22 +981,49 @@ export const InventoryPage: React.FC = () => {
               />
             </div>
             <div className="sm:col-span-2">
-              <label htmlFor="prod-cat" className="font-semibold text-slate-600 dark:text-slate-300">
-                Categoría
-              </label>
-              <select
-                id="prod-cat"
-                value={formCatId}
-                onChange={(e) => setFormCatId(e.target.value)}
-                className="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
-              >
-                {categories.length === 0 && <option value="">Sin categorías</option>}
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.icon} {c.name}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                  Categorías ({formCatIds.length} seleccionada{formCatIds.length === 1 ? '' : 's'})
+                </span>
+                {formCatIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setFormCatIds([])}
+                    className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer"
+                  >
+                    Limpiar
+                  </button>
+                )}
+              </div>
+              {categories.length === 0 ? (
+                <div className="text-xs text-slate-400 py-2">Sin categorías creadas</div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                  {categories.map((c) => {
+                    const selected = formCatIds.includes(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() =>
+                          setFormCatIds((prev) =>
+                            prev.includes(c.id)
+                              ? prev.filter((id) => id !== c.id)
+                              : [...prev, c.id]
+                          )
+                        }
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
+                          selected
+                            ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-sky-400'
+                        }`}
+                      >
+                        <span>{c.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
             <div>
               <label htmlFor="prod-cost" className="font-semibold text-slate-600 dark:text-slate-300">

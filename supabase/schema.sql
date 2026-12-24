@@ -33,6 +33,7 @@ create table if not exists public.products (
 
 alter table public.products add column if not exists description text;
 alter table public.products add column if not exists images jsonb not null default '[]'::jsonb;
+alter table public.products add column if not exists category_ids jsonb not null default '[]'::jsonb;
 
 create index if not exists idx_products_category on public.products(category_id);
 create index if not exists idx_products_code on public.products(code);

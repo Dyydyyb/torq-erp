@@ -1,16 +1,17 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import type {
-  Category,
-  ErpState,
-  FinanceTransaction,
-  Order,
-  OrderItem,
-  OrderStatus,
-  PaymentMethod,
-  PriceTier,
-  Product,
-  StockMovement,
+import {
+  getProductCategoryIds,
+  type Category,
+  type ErpState,
+  type FinanceTransaction,
+  type Order,
+  type OrderItem,
+  type OrderStatus,
+  type PaymentMethod,
+  type PriceTier,
+  type Product,
+  type StockMovement,
 } from '../types/erp';
 import { generateOrderId, slugify } from '../utils/format';
 
@@ -341,12 +342,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const mergedImages = primaryImg
             ? [primaryImg, ...rawImages.filter((u) => u !== primaryImg)]
             : rawImages;
+          const rawCatIds = Array.isArray(r.category_ids)
+            ? (r.category_ids as string[]).filter(
+                (c) => typeof c === 'string' && c.trim().length > 0
+              )
+            : [];
+          const primaryCatId = r.category_id ?? rawCatIds[0] ?? '';
+          const mergedCatIds = primaryCatId
+            ? [primaryCatId, ...rawCatIds.filter((c) => c !== primaryCatId)]
+            : rawCatIds;
           return {
             id: r.id,
             code: r.code,
             name: r.name,
             brand: r.brand,
-            categoryId: r.category_id ?? '',
+            categoryId: primaryCatId,
+            categoryIds: mergedCatIds,
             costPrice: Number(r.cost_price),
             retailPrice: Number(r.retail_price),
             wholesalePrice: Number(r.wholesale_price),
@@ -734,7 +745,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addProduct = (product: Omit<Product, 'id'>) => {
     const id = `prod-${Date.now()}`;
     const nowIso = new Date().toISOString();
-    const newProduct: Product = { ...product, id };
+    const catIds = getProductCategoryIds(product);
+    const newProduct: Product = {
+      ...product,
+      id,
+      categoryId: catIds[0] ?? '',
+      categoryIds: catIds,
+    };
     const initialMov: StockMovement | null =
       newProduct.stock > 0
         ? {
@@ -774,13 +791,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let prodInsertError = (
           await supabase.from('products').insert({
             ...baseInsert,
+            category_ids: newProduct.categoryIds ?? [],
             images: newProduct.images ?? (newProduct.imageUrl ? [newProduct.imageUrl] : []),
             description: newProduct.description ?? null,
           })
         ).error;
         if (
           prodInsertError &&
-          (prodInsertError.message?.includes('description') || prodInsertError.message?.includes('images'))
+          (prodInsertError.message?.includes('description') ||
+            prodInsertError.message?.includes('images') ||
+            prodInsertError.message?.includes('category_ids'))
         ) {
           prodInsertError = (await supabase.from('products').insert(baseInsert)).error;
         }
@@ -1050,7 +1070,21 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setState((prev) => {
       const existing = prev.products.find((p) => p.id === id);
       if (!existing) return prev;
-      const updated = { ...existing, ...updates };
+      const syncedCatIds =
+        updates.categoryIds !== undefined
+          ? Array.from(new Set(updates.categoryIds.filter(Boolean)))
+          : updates.categoryId !== undefined
+            ? updates.categoryId
+              ? [updates.categoryId]
+              : []
+            : undefined;
+      const updated: Product = {
+        ...existing,
+        ...updates,
+        ...(syncedCatIds !== undefined
+          ? { categoryId: syncedCatIds[0] ?? '', categoryIds: syncedCatIds }
+          : {}),
+      };
       if (updates.stock !== undefined && updates.stock !== existing.stock) {
         const diff = updates.stock - existing.stock;
         adjustMov = {
@@ -1074,11 +1108,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (supabase) {
       void (async () => {
+        const nextCatIds =
+          updates.categoryIds !== undefined
+            ? Array.from(new Set(updates.categoryIds.filter(Boolean)))
+            : updates.categoryId !== undefined
+              ? updates.categoryId
+                ? [updates.categoryId]
+                : []
+              : undefined;
         const dbUpdates: Record<string, unknown> = {};
         if (updates.code !== undefined) dbUpdates.code = updates.code;
         if (updates.name !== undefined) dbUpdates.name = updates.name;
         if (updates.brand !== undefined) dbUpdates.brand = updates.brand;
-        if (updates.categoryId !== undefined) dbUpdates.category_id = updates.categoryId || null;
+        if (nextCatIds !== undefined) {
+          dbUpdates.category_id = nextCatIds[0] || null;
+          dbUpdates.category_ids = nextCatIds;
+        }
         if (updates.costPrice !== undefined) dbUpdates.cost_price = updates.costPrice;
         if (updates.retailPrice !== undefined) dbUpdates.retail_price = updates.retailPrice;
         if (updates.wholesalePrice !== undefined) dbUpdates.wholesale_price = updates.wholesalePrice;
@@ -1089,8 +1134,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (updates.description !== undefined) dbUpdates.description = updates.description || null;
         if (Object.keys(dbUpdates).length > 0) {
           const { error: updErr } = await supabase.from('products').update(dbUpdates).eq('id', id);
-          if (updErr && (updErr.message?.includes('description') || updErr.message?.includes('images'))) {
-            const { description: _omitD, images: _omitI, ...restUpdates } = dbUpdates;
+          if (
+            updErr &&
+            (updErr.message?.includes('description') ||
+              updErr.message?.includes('images') ||
+              updErr.message?.includes('category_ids'))
+          ) {
+            const {
+              description: _omitD,
+              images: _omitI,
+              category_ids: _omitC,
+              ...restUpdates
+            } = dbUpdates;
             if (Object.keys(restUpdates).length > 0) {
               await supabase.from('products').update(restUpdates).eq('id', id);
             }
@@ -1226,7 +1281,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setState((prev) => ({
       ...prev,
       products: prev.products.map((p) => {
-        if (scope === 'category' && categoryId && p.categoryId !== categoryId) return p;
+        if (scope === 'category' && categoryId && !getProductCategoryIds(p).includes(categoryId)) return p;
         if (scope === 'specific' && !selectedSet.has(p.id)) return p;
         const next: Product = {
           ...p,

@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { Calendar, CheckSquare, FileSpreadsheet, Download, CheckCircle2 } from 'lucide-react';
 import { useErp } from '../store/useErpStore';
 import { formatDateTime, toInputDate } from '../utils/format';
+import { getProductCategoryIds } from '../types/erp';
 
 export const ReportsPage: React.FC = () => {
   const { orders, products, categories, transactions, stockHistory } = useErp();
@@ -178,7 +179,11 @@ export const ReportsPage: React.FC = () => {
           Código: p.code,
           Producto: p.name,
           Marca: p.brand,
-          Categoría: catMap.get(p.categoryId) ?? '-',
+          Categoría:
+            getProductCategoryIds(p)
+              .map((cid) => catMap.get(cid))
+              .filter(Boolean)
+              .join(', ') || '-',
           Precio_Compra: p.costPrice,
           Precio_Minorista: p.retailPrice,
           Precio_Mayorista: p.wholesalePrice,

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Star, Pencil, Trash2, X } from 'lucide-react';
 import { useErp } from '../store/useErpStore';
+import { getProductCategoryIds } from '../types/erp';
 import { Modal } from '../components/Modal';
 import { ConfirmModal } from '../components/ConfirmModal';
 import type { Category } from '../types/erp';
@@ -25,7 +26,9 @@ export const CategoriesPage: React.FC = () => {
   const productCountByCat = useMemo(() => {
     const map = new Map<string, number>();
     products.forEach((p) => {
-      map.set(p.categoryId, (map.get(p.categoryId) ?? 0) + 1);
+      getProductCategoryIds(p).forEach((cid) => {
+        map.set(cid, (map.get(cid) ?? 0) + 1);
+      });
     });
     return map;
   }, [products]);

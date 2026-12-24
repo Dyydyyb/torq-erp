@@ -12,7 +12,7 @@ import {
   Info,
 } from 'lucide-react';
 import { useErp } from '../store/useErpStore';
-import type { Product } from '../types/erp';
+import { getProductCategoryIds, type Product } from '../types/erp';
 import { formatARS } from '../utils/format';
 import { normalizeImageUrl } from '../utils/media';
 import { CategoryVectorIcon } from '../utils/categoryIcons';
@@ -125,8 +125,13 @@ export const CatalogWebsitePage: React.FC = () => {
     const others = products
       .filter((p) => p.id !== selectedProduct.id)
       .sort((a, b) => (a.stock <= 0 ? 1 : 0) - (b.stock <= 0 ? 1 : 0));
-    const sameCat = others.filter((p) => p.categoryId === selectedProduct.categoryId);
-    const diffCat = others.filter((p) => p.categoryId !== selectedProduct.categoryId);
+    const selCats = getProductCategoryIds(selectedProduct);
+    const sameCat = others.filter((p) =>
+      getProductCategoryIds(p).some((cid) => selCats.includes(cid))
+    );
+    const diffCat = others.filter(
+      (p) => !getProductCategoryIds(p).some((cid) => selCats.includes(cid))
+    );
     return [...sameCat, ...diffCat].slice(0, 4);
   }, [products, selectedProduct]);
 
@@ -152,7 +157,7 @@ export const CatalogWebsitePage: React.FC = () => {
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = products.filter((p) => {
-      if (selectedCat !== 'all' && p.categoryId !== selectedCat) return false;
+      if (selectedCat !== 'all' && !getProductCategoryIds(p).includes(selectedCat)) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -717,7 +722,9 @@ export const CatalogWebsitePage: React.FC = () => {
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
                   {visibleProducts.map((p, idx) => {
                     const imgUrl = normalizeImageUrl(p.imageUrl);
-                    const cat = categoryMap.get(p.categoryId);
+                    const prodCats = getProductCategoryIds(p)
+                      .map((cid) => categoryMap.get(cid))
+                      .filter((c): c is { name: string; icon: string } => Boolean(c));
                     const isOutOfStock = p.stock <= 0;
                     return (
                       <button
@@ -744,11 +751,18 @@ export const CatalogWebsitePage: React.FC = () => {
                               </span>
                             </div>
                           )}
-                          {cat && (
-                            <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold text-slate-700 shadow-xs">
-                              <CategoryVectorIcon icon={cat.icon} className="w-3 h-3 text-sky-600" />
-                              {cat.name}
-                            </span>
+                          {prodCats.length > 0 && (
+                            <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1 max-w-[75%]">
+                              {prodCats.map((cat) => (
+                                <span
+                                  key={cat.name}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold text-slate-700 shadow-xs"
+                                >
+                                  <CategoryVectorIcon icon={cat.icon} className="w-3 h-3 text-sky-600" />
+                                  {cat.name}
+                                </span>
+                              ))}
+                            </div>
                           )}
                           {isOutOfStock && (
                             <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-rose-600/95 text-white text-[10px] font-extrabold uppercase tracking-wider shadow-sm">

@@ -2,7 +2,6 @@ export type ModuleKey =
   | 'dashboard'
   | 'pos'
   | 'orders'
-  | 'web-orders'
   | 'inventory'
   | 'stock-history'
   | 'finance'
@@ -29,6 +28,7 @@ export interface Product {
   name: string;
   brand: string;
   categoryId: string;
+  categoryIds?: string[];
   costPrice: number;
   retailPrice: number;
   wholesalePrice: number;
@@ -38,6 +38,16 @@ export interface Product {
   images?: string[];
   description?: string;
   createdAt?: string;
+}
+
+export function getProductCategoryIds(
+  p: Pick<Product, 'categoryId' | 'categoryIds'>
+): string[] {
+  const raw = Array.isArray(p.categoryIds) ? p.categoryIds : [];
+  const merged = p.categoryId ? [p.categoryId, ...raw] : raw;
+  return Array.from(
+    new Set(merged.filter((id) => typeof id === 'string' && id.trim().length > 0))
+  );
 }
 
 export interface OrderItem {
