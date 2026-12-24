@@ -252,22 +252,28 @@ export const InventoryPage: React.FC = () => {
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return products.filter((p) => {
-      if (catFilter === 'uncategorized') {
-        if (p.categoryId && categoryMap.has(p.categoryId)) return false;
-      } else if (catFilter !== 'all' && p.categoryId !== catFilter) {
-        return false;
-      }
-      if (brandFilter !== 'all' && p.brand !== brandFilter) return false;
-      if (onlyLowStock && p.stock > p.minStock) return false;
-      if (onlyWithoutImage && (p.imageUrl || p.images?.[0])) return false;
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q) ||
-        p.brand.toLowerCase().includes(q)
-      );
-    });
+    return products
+      .filter((p) => {
+        if (catFilter === 'uncategorized') {
+          if (p.categoryId && categoryMap.has(p.categoryId)) return false;
+        } else if (catFilter !== 'all' && p.categoryId !== catFilter) {
+          return false;
+        }
+        if (brandFilter !== 'all' && p.brand !== brandFilter) return false;
+        if (onlyLowStock && p.stock > p.minStock) return false;
+        if (onlyWithoutImage && (p.imageUrl || p.images?.[0])) return false;
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          p.code.toLowerCase().includes(q) ||
+          p.brand.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const outA = a.stock <= 0 ? 1 : 0;
+        const outB = b.stock <= 0 ? 1 : 0;
+        return outA - outB;
+      });
   }, [products, search, catFilter, brandFilter, onlyLowStock, onlyWithoutImage, categoryMap]);
 
   // Live preview for Bulk Price Adjustment

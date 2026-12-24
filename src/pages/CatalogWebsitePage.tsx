@@ -122,7 +122,9 @@ export const CatalogWebsitePage: React.FC = () => {
 
   const recommendedProducts = useMemo(() => {
     if (!selectedProduct) return [];
-    const others = products.filter((p) => p.id !== selectedProduct.id);
+    const others = products
+      .filter((p) => p.id !== selectedProduct.id)
+      .sort((a, b) => (a.stock <= 0 ? 1 : 0) - (b.stock <= 0 ? 1 : 0));
     const sameCat = others.filter((p) => p.categoryId === selectedProduct.categoryId);
     const diffCat = others.filter((p) => p.categoryId !== selectedProduct.categoryId);
     return [...sameCat, ...diffCat].slice(0, 4);
@@ -161,6 +163,9 @@ export const CatalogWebsitePage: React.FC = () => {
     });
 
     return [...list].sort((a, b) => {
+      const outA = a.stock <= 0 ? 1 : 0;
+      const outB = b.stock <= 0 ? 1 : 0;
+      if (outA !== outB) return outA - outB;
       if (sortBy === 'price_asc') return a.retailPrice - b.retailPrice;
       if (sortBy === 'price_desc') return b.retailPrice - a.retailPrice;
       // 'newest'
@@ -713,13 +718,14 @@ export const CatalogWebsitePage: React.FC = () => {
                   {visibleProducts.map((p, idx) => {
                     const imgUrl = normalizeImageUrl(p.imageUrl);
                     const cat = categoryMap.get(p.categoryId);
+                    const isOutOfStock = p.stock <= 0;
                     return (
                       <button
                         key={p.id}
                         type="button"
                         onClick={() => openProductPage(p)}
                         style={{ animationDelay: `${Math.min(idx * 35, 350)}ms` }}
-                        className="group text-left bg-white rounded-2xl border border-slate-200/90 hover:border-sky-300 shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col animate-torq-fade-up cursor-pointer"
+                        className={`group text-left bg-white rounded-2xl border border-slate-200/90 hover:border-sky-300 shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col animate-torq-fade-up cursor-pointer ${isOutOfStock ? 'opacity-80' : ''}`}
                       >
                         {/* Imagen del Producto */}
                         <div className="relative aspect-square w-full bg-slate-50 overflow-hidden flex items-center justify-center">
@@ -728,7 +734,7 @@ export const CatalogWebsitePage: React.FC = () => {
                               src={imgUrl}
                               alt={p.name}
                               loading="lazy"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                              className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ${isOutOfStock ? 'grayscale-[45%] opacity-75' : ''}`}
                             />
                           ) : (
                             <div className="flex flex-col items-center justify-center text-slate-300 p-4 text-center">
@@ -742,6 +748,11 @@ export const CatalogWebsitePage: React.FC = () => {
                             <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs text-[10px] font-bold text-slate-700 shadow-xs">
                               <CategoryVectorIcon icon={cat.icon} className="w-3 h-3 text-sky-600" />
                               {cat.name}
+                            </span>
+                          )}
+                          {isOutOfStock && (
+                            <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-rose-600/95 text-white text-[10px] font-extrabold uppercase tracking-wider shadow-sm">
+                              Sin stock
                             </span>
                           )}
                         </div>
@@ -768,12 +779,12 @@ export const CatalogWebsitePage: React.FC = () => {
                               </span>
                             )}
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${p.stock > 0
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${!isOutOfStock
                                 ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-slate-100 text-slate-500'
+                                : 'bg-rose-50 text-rose-700 border border-rose-200'
                                 }`}
                             >
-                              {p.stock > 0 ? 'Disponible' : 'Sin stock'}
+                              {!isOutOfStock ? 'Disponible' : 'Sin stock'}
                             </span>
                           </div>
                         </div>
