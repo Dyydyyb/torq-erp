@@ -340,7 +340,7 @@ export const ErpAssistantWidget: React.FC = () => {
                 </div>
                 <div className="text-[10px] text-slate-400">
                   {activeEngine === 'gemini'
-                    ? 'Gemini 2.5 Flash · Base Supabase en vivo'
+                    ? 'Gemini 3.5 Flash Lite · Base Supabase en vivo'
                     : 'Modo consulta rápida local'}
                 </div>
               </div>
