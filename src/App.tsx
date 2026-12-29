@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useState } from 'react';
 import { ErpProvider, useErp } from './store/useErpStore';
 import { Sidebar } from './components/Sidebar';
+import { ErpAssistantWidget } from './components/ErpAssistantWidget';
 import { LoginPage } from './pages/LoginPage';
 import type { ModuleKey } from './types/erp';
 
@@ -80,6 +81,7 @@ const MainShell: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
           {activeModule === 'categories' && <CategoriesPage />}
         </Suspense>
       </main>
+      <ErpAssistantWidget />
     </div>
   );
 };
