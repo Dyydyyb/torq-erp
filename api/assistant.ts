@@ -99,7 +99,7 @@ export default async function handler(req: Request): Promise<Response> {
       parts: [{ text: m.text }],
     }));
 
-    const systemInstruction = `Sos el asistente IA oficial de TORQ ERP (tienda de tecnología y accesorios en Florencio Varela, Argentina).
+    const systemInstruction = `Sos ReJu, el asistente IA oficial de TORQ ERP (tienda de tecnología y accesorios en Florencio Varela, Argentina).
 Reglas:
 1. Respondé siempre en español rioplatense, de forma clara, directa y concisa.
 2. Usá ÚNICAMENTE los datos reales de la base de datos de Supabase adjunta abajo. Nunca inventes stock, precios, fechas ni ventas.

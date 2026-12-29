@@ -71,7 +71,7 @@ export const ErpAssistantWidget: React.FC = () => {
     {
       id: 'welcome',
       role: 'assistant',
-      text: '¡Hola! Soy el asistente IA de TORQ ERP. Podés consultarme si hay stock de un producto, cuándo fue la última venta, ventas de hoy/mes, faltantes o ganancias.',
+      text: '¡Hola! Soy ReJu, el asistente IA de TORQ ERP. Decime qué necesitás saber: stock disponible, últimas ventas, movimientos, caja o resumen del día.',
     },
   ]);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -335,7 +335,7 @@ export const ErpAssistantWidget: React.FC = () => {
               </div>
               <div>
                 <div className="text-xs font-extrabold tracking-tight flex items-center gap-1.5">
-                  Asistente IA TORQ
+                  ReJu · IA TORQ
                   <Sparkles className="w-3.5 h-3.5 text-sky-400" />
                 </div>
                 <div className="text-[10px] text-slate-400">
@@ -441,8 +441,8 @@ export const ErpAssistantWidget: React.FC = () => {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label="Abrir Asistente IA TORQ"
-        title="Asistente IA TORQ"
+        aria-label="Abrir ReJu · Asistente IA TORQ"
+        title="ReJu · Asistente IA TORQ"
         className="group relative flex items-center gap-2.5 pl-2 pr-4 py-2 rounded-full bg-[#0b1120] hover:bg-slate-900 text-white border border-sky-400/50 shadow-xl shadow-sky-500/20 transition-all hover:scale-105 cursor-pointer"
       >
         <img
@@ -452,10 +452,10 @@ export const ErpAssistantWidget: React.FC = () => {
         />
         <div className="text-left">
           <div className="text-xs font-extrabold leading-none flex items-center gap-1">
-            IA TORQ
+            ReJu
             <Sparkles className="w-3.5 h-3.5 text-sky-400" />
           </div>
-          <div className="text-[10px] text-slate-400 mt-0.5">Consultar ERP</div>
+          <div className="text-[10px] text-slate-400 mt-0.5">Asistente TORQ</div>
         </div>
       </button>
     </div>
