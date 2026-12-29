@@ -65,6 +65,8 @@ export const ErpAssistantWidget: React.FC = () => {
 
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
+  const [activeEngine, setActiveEngine] = useState<'gemini' | 'local'>('gemini');
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -182,9 +184,9 @@ export const ErpAssistantWidget: React.FC = () => {
         matchedProducts.length > 0
           ? matchedProducts
           : products.filter((p) => {
-              const hay = normalize(`${p.name} ${p.code} ${p.brand}`);
-              return tokens.some((tk) => tk.length >= 2 && hay.includes(tk));
-            });
+            const hay = normalize(`${p.name} ${p.code} ${p.brand}`);
+            return tokens.some((tk) => tk.length >= 2 && hay.includes(tk));
+          });
 
       const matchedOrderSales: {
         orderId: string;
@@ -221,15 +223,15 @@ export const ErpAssistantWidget: React.FC = () => {
         const topProds = fallbackProducts.slice(0, 4);
         parts.push(
           `📦 Productos encontrados (${fallbackProducts.length}):\n` +
-            topProds
-              .map((p) => {
-                const cat = categoryMap.get(p.categoryId) ?? 'Sin categoría';
-                const disp = p.stock > 0 ? `✅ Disponible (${p.stock} u.)` : '❌ Sin stock (0 u.)';
-                return `• ${p.name} [#${p.code} · ${p.brand}]\n  ${disp} | Compra: ${formatARS(
-                  p.costPrice
-                )} | Venta: ${formatARS(p.retailPrice)} | Cat: ${cat}`;
-              })
-              .join('\n')
+          topProds
+            .map((p) => {
+              const cat = categoryMap.get(p.categoryId) ?? 'Sin categoría';
+              const disp = p.stock > 0 ? `✅ Disponible (${p.stock} u.)` : '❌ Sin stock (0 u.)';
+              return `• ${p.name} [#${p.code} · ${p.brand}]\n  ${disp} | Compra: ${formatARS(
+                p.costPrice
+              )} | Venta: ${formatARS(p.retailPrice)} | Cat: ${cat}`;
+            })
+            .join('\n')
         );
       }
 
@@ -239,14 +241,14 @@ export const ErpAssistantWidget: React.FC = () => {
           .slice(0, 5);
         parts.push(
           `🧾 Últimas ventas (${matchedOrderSales.length} en total):\n` +
-            recent
-              .map(
-                (s) =>
-                  `• ${formatDateTime(s.date)} — ${s.productName} (${s.qty} u. · ${formatARS(
-                    s.subtotal
-                  )}) · ${s.orderId} (${s.customer})`
-              )
-              .join('\n')
+          recent
+            .map(
+              (s) =>
+                `• ${formatDateTime(s.date)} — ${s.productName} (${s.qty} u. · ${formatARS(
+                  s.subtotal
+                )}) · ${s.orderId} (${s.customer})`
+            )
+            .join('\n')
         );
       } else if (fallbackProducts.length > 0) {
         const firstId = fallbackProducts[0].id;
@@ -254,14 +256,13 @@ export const ErpAssistantWidget: React.FC = () => {
         if (movs.length > 0) {
           parts.push(
             `📋 Últimos movimientos de ${fallbackProducts[0].name}:\n` +
-              movs
-                .map(
-                  (m) =>
-                    `• ${formatDateTime(m.date)} — ${m.type} (${m.quantity > 0 ? '+' : ''}${
-                      m.quantity
-                    } u., stock: ${m.resultingStock}) · ${m.reference}`
-                )
-                .join('\n')
+            movs
+              .map(
+                (m) =>
+                  `• ${formatDateTime(m.date)} — ${m.type} (${m.quantity > 0 ? '+' : ''}${m.quantity
+                  } u., stock: ${m.resultingStock}) · ${m.reference}`
+              )
+              .join('\n')
           );
         } else {
           parts.push('No hay ventas registradas todavía para este producto.');
@@ -274,14 +275,44 @@ export const ErpAssistantWidget: React.FC = () => {
     return `Tengo acceso a ${products.length} productos, ${orders.length} pedidos y ${categories.length} categorías. Preguntame por ejemplo:\n• "¿Hay disponible cargador 3.4?"\n• "¿Cuándo se vendió JBL?"\n• "Ventas de hoy"\n• "Productos sin stock"`;
   };
 
-  const sendMessage = (textToSend?: string) => {
+  const sendMessage = async (textToSend?: string) => {
     const query = (textToSend ?? input).trim();
-    if (!query) return;
+    if (!query || isThinking) return;
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', text: query };
-    const replyText = answerQuery(query);
-    const botMsg: ChatMessage = { id: `a-${Date.now() + 1}`, role: 'assistant', text: replyText };
-    setMessages((prev) => [...prev, userMsg, botMsg]);
+    const historySnapshot = messages.slice(-6);
+    setMessages((prev) => [...prev, userMsg]);
     if (!textToSend) setInput('');
+    setIsThinking(true);
+    window.setTimeout(() => {
+      listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
+    }, 30);
+
+    let replyText = '';
+    try {
+      const res = await fetch('/api/assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: query, history: historySnapshot }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { answer?: string };
+        if (data.answer) {
+          replyText = data.answer;
+          setActiveEngine('gemini');
+        }
+      }
+    } catch {
+      // Fallback to local query engine
+    }
+
+    if (!replyText) {
+      setActiveEngine('local');
+      replyText = answerQuery(query);
+    }
+
+    const botMsg: ChatMessage = { id: `a-${Date.now() + 1}`, role: 'assistant', text: replyText };
+    setMessages((prev) => [...prev, botMsg]);
+    setIsThinking(false);
     window.setTimeout(() => {
       listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
     }, 40);
@@ -308,7 +339,9 @@ export const ErpAssistantWidget: React.FC = () => {
                   <Sparkles className="w-3.5 h-3.5 text-sky-400" />
                 </div>
                 <div className="text-[10px] text-slate-400">
-                  Consultas en vivo de stock, precios y ventas
+                  {activeEngine === 'gemini'
+                    ? 'Gemini 2.5 Flash · Base Supabase en vivo'
+                    : 'Modo consulta rápida local'}
                 </div>
               </div>
             </div>
@@ -349,25 +382,33 @@ export const ErpAssistantWidget: React.FC = () => {
                 className={`flex items-start gap-2 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}
               >
                 <div
-                  className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
-                    m.role === 'user'
+                  className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${m.role === 'user'
                       ? 'bg-sky-600 text-white'
                       : 'bg-slate-100 dark:bg-slate-800 text-sky-600 dark:text-sky-400'
-                  }`}
+                    }`}
                 >
                   {m.role === 'user' ? <User className="w-3.5 h-3.5" /> : <Bot className="w-3.5 h-3.5" />}
                 </div>
                 <div
-                  className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 whitespace-pre-line leading-relaxed ${
-                    m.role === 'user'
+                  className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 whitespace-pre-line leading-relaxed ${m.role === 'user'
                       ? 'bg-sky-600 text-white rounded-tr-xs'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-tl-xs'
-                  }`}
+                    }`}
                 >
                   {m.text}
                 </div>
               </div>
             ))}
+            {isThinking && (
+              <div className="flex items-start gap-2">
+                <div className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 bg-slate-100 dark:bg-slate-800 text-sky-600 dark:text-sky-400">
+                  <Bot className="w-3.5 h-3.5" />
+                </div>
+                <div className="rounded-2xl rounded-tl-xs px-3.5 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 italic">
+                  Consultando base de datos...
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Input */}
